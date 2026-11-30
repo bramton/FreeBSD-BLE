@@ -4,23 +4,53 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <sys/types.h>
-#include <sys/uio.h>
-//#include <sys/sysctl.h>
+//#include <sys/types.h>
+//#include <sys/uio.h>
+////#include <sys/sysctl.h>
+//
+//#include <assert.h>
+//#include <errno.h>
+//#include <stdio.h>
+//#include <inttypes.h>
+//#include <time.h>
+//#include <unistd.h>
 
-#include <assert.h>
-#include <errno.h>
-#include <stdio.h>
-#include <inttypes.h>
-#include <time.h>
-#include <unistd.h>
+#define L2CAP_SOCKET_CHECKED
+#include <bluetooth.h>
 
 #include "att.h"
+
+void *
+att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
+{
+	struct sockaddr_l2cap *sa;
+	att_session_p ss = NULL;
+	
+	if (l == NULL || r == NULL) {
+		ss->error = EINVAL;
+		goto fail;
+	}
+
+	if (bdaddr_type != BDADDR_BREDR ||  bdaddr_type != BDADDR_LE_PUBLIC) {
+		ss->error = EINVAL;
+		goto fail;
+	}
+
+	if ((ss = calloc(1, sizeof(ss))) == NULL)
+		goto fail;
+
+
+	ss->so = socket(PF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTO_L2CAP);
+	if (ss->so < 0) {
+		ss->error = errno;
+		goto fail;
+	}
+}
 
 /* Derived from bt_devreq() */
 int
 le_attreq(int s, struct le_attreq *r, time_t to) {
-	uint8_t buf[255];
+	uint8_t buf[512]; // Max len of attribute value
 	uint8_t *opc = buf;
 	ssize_t n;
 	time_t t_end;
@@ -57,30 +87,42 @@ le_attreq(int s, struct le_attreq *r, time_t to) {
 			goto out;
 		}
 
-		printf("Before method check\n");
-		printf("method: %02x\n", (buf[0]));
-		printf("method: %02x\n", (*opc & ATT_OPC_METHOD_MSK));
-		printf("method: %02x\n", ((r->opcode & ATT_OPC_METHOD_MSK) + 1));
-		printf("blablabla\n");
+		if ((*opc & ATT_OPC_METHOD_MSK) == ATT_OP_ERR) {
+			printf("received att_op_err\n");
+			n -= sizeof(*opc);
+			if (n == sizeof(struct le_att_error_rsp)) {
+				r->opcode = (*opc & ATT_OPC_METHOD_MSK);
+				r->rlen = n;
+				memcpy(r->rparam, &buf[1], r->rlen);
+			}
+			error = EIO;
+			goto out;
+		}
+
 		if ((*opc & ATT_OPC_METHOD_MSK) != ((r->opcode & ATT_OPC_METHOD_MSK) + 1)) {
 			printf("ERROR\n");
 			error = EIO;
 			goto out;
 		}
 
-		printf("Received something (%d):", n);
 		n -= sizeof(*opc);
-		printf("Received something (%d):", n);
+			printf("Received something (%d): ", n);
+			for (int i = 0; i < n; i++) {
+				printf("%02x ", buf[i + 1]);
+			}
+			printf("\n");
 		if (r->rlen >= n) {
 			r->rlen = n;
-			memcpy(r->rparam, opc + 1, r->rlen);
+			memcpy(r->rparam, &buf[1], r->rlen);
+
+			printf("Received something (%d): ", r->rlen);
+			for (int i = 0; i < n; i++) {
+				printf("%02x ", buf[i + 1]);
+			}
+			printf("\n");
+			goto out;
 		}
 
-		printf("Received something (%d):", r->rlen);
-		for (int i = 0; i < n; i++) {
-			printf("%02x", buf[i]);
-		}
-		printf("\n");
 
 	} while (to > 0);
 

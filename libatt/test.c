@@ -20,7 +20,7 @@ main(int argc, char *argv[]) {
 	uint16_t imtu, omtu;
 	size_t len;
 	struct le_attreq req;
-	struct le_att_exchange_mtu_msg mtu_msg, mtu_rsp;
+	struct le_att_exchange_mtu_msg mtu_req, mtu_rsp;
 
 	while((ch = getopt(argc, argv, "n:r")) != -1){
 		switch(ch){
@@ -94,27 +94,34 @@ main(int argc, char *argv[]) {
 	}
 	printf("omtu: %d\n", omtu);
 
-	mtu_msg.mtu_size = imtu;
+	mtu_req.mtu_size = imtu;
 	memset(&req, 0, sizeof(req));
 	req.opcode  = ATT_OP_MTU_REQ;
-	req.cparam = &mtu_msg;
-	req.clen = sizeof(mtu_msg);
+	req.cparam = &mtu_req;
+	req.clen = sizeof(mtu_req);
 	req.rparam = &mtu_rsp;
 	req.rlen = sizeof(mtu_rsp);
 	if (le_attreq(l2s, &req, 30) < 0) {
 		perror("att req fail");
 		return (-1);
 	}
+	printf("Response MTU: %u\n", mtu_rsp.mtu_size);
 
 	struct le_att_read_group_req_short pkt;
-	req.opcode= ATT_OP_READ_GROUP_REQ;
+	uint8_t buf[512];
+	req.opcode= ATT_OP_READ_BY_GROUP_REQ;
 	pkt.start = 0x0001;
 	pkt.end = 0xFFFF;
 	pkt.type = GATT_SERVICE_PRIMARY;
 	req.cparam = &pkt;
 	req.clen = sizeof(pkt);
+	req.rparam = buf;
+	req.rlen = 512;
 
-	le_attreq(l2s, &req, 30);
+	if (le_attreq(l2s, &req, 30) < 0) {
+		perror("att req fail");
+		return (-1);
+	}
 
 	close(l2s);
 	return (0);

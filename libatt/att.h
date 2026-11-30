@@ -25,8 +25,8 @@
 #define ATT_OP_READ_BLOB_RES 0xd
 #define ATT_OP_READ_MULT_REQ 0xe
 #define ATT_OP_READ_MULT_RES 0xf
-#define ATT_OP_READ_GROUP_REQ 0x10
-#define ATT_OP_READ_GROUP_RES 0x11
+#define ATT_OP_READ_BY_GROUP_REQ 0x10
+#define ATT_OP_READ_BY_GROUP_RES 0x11
 #define ATT_OP_WRITE_REQ 0x12
 #define ATT_OP_WRITE_RES 0x13
 #define ATT_OP_WRITE_CMD 0x52
@@ -40,18 +40,23 @@
 #define ATT_OP_MULTI_HANDLE_NTF 0x23
 
 #define ATT_OPC_METHOD_MSK 0x3f
-
-struct le_attreq {
-	uint8_t opcode;
+struct le_attreq { uint8_t opcode;
 	void *cparam;
 	size_t clen;
 	void *rparam;
 	size_t rlen;
 };
 
+struct __attribute__((packed))
+le_att_error_rsp {
+	uint8_t req_opc;
+	uint16_t handle;
+	uint8_t code;
+};
+
 /* Used by both the request and response */
 struct __attribute__((packed))
-le_att_exchange_mtu_msg{
+le_att_exchange_mtu_msg {
 	uint16_t mtu_size;
 };
 
@@ -79,5 +84,6 @@ le_att_read_group_req_long {
 int le_attsend(int s, uint8_t opc, void *param, size_t plen);
 int le_attrecv(int s, void *buf, size_t len, time_t to);
 int le_attreq(int s, struct le_attreq *r, time_t to);
+void * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type);
 
 #endif /* _ATT_H_ */
