@@ -17,15 +17,25 @@
 
 #define L2CAP_SOCKET_CHECKED
 #include <bluetooth.h>
+#include <endian.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/socket.h>
 
 #include "att.h"
 
-void *
+#define NG_L2CAP_PSM_ATT 0x001F /* Should add to ng_l2cap.h */
+ 
+
+struct att_session *
 att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 {
-	struct sockaddr_l2cap *sa;
-	att_session_p ss = NULL;
+	struct sockaddr_l2cap sa;
+	struct att_session *ss = NULL;
 	
+	if ((ss = calloc(1, sizeof(ss))) == NULL)
+		goto fail;
+
 	if (l == NULL || r == NULL) {
 		ss->error = EINVAL;
 		goto fail;
@@ -36,15 +46,45 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 		goto fail;
 	}
 
-	if ((ss = calloc(1, sizeof(ss))) == NULL)
-		goto fail;
-
-
 	ss->so = socket(PF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTO_L2CAP);
 	if (ss->so < 0) {
 		ss->error = errno;
 		goto fail;
 	}
+
+	memset(&sa, 0, sizeof(sa));
+	/* Bind to local address */
+	sa.l2cap_len = sizeof(sa);
+	sa.l2cap_family = AF_BLUETOOTH;
+	sa.l2cap_bdaddr_type = bdaddr_type;
+	bdaddr_copy(&sa.l2cap_bdaddr, l);
+
+	if (bind(ss->so, (struct sockaddr *) &sa, sizeof(sa)) < 0) {
+		perror("Could not bind to local address");
+		ss->error = errno;
+		goto fail;
+	}
+
+	/* Connect to remote address */
+	if (bdaddr_type == BDADDR_LE_PUBLIC) {
+		sa.l2cap_cid = NG_L2CAP_ATT_CID; // htole16 or not?
+	} else {
+		sa.l2cap_psm = htole16(NG_L2CAP_PSM_ATT);
+	}
+	bdaddr_copy(&sa.l2cap_bdaddr, r);
+	if (connect(ss->so, (struct sockaddr *) &sa, sizeof(sa)) < 0) {
+	    perror("Failed to connect to l2cap socket");
+		ss->error = errno;
+	    goto fail;
+	}
+
+fail:
+	return ss;
+}
+
+int 
+att_close(struct att_session *ss)
+{
 }
 
 /* Derived from bt_devreq() */

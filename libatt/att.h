@@ -40,7 +40,12 @@
 #define ATT_OP_MULTI_HANDLE_NTF 0x23
 
 #define ATT_OPC_METHOD_MSK 0x3f
-struct le_attreq { uint8_t opcode;
+struct att_session {
+	int so; /* Socket L2CAP */
+	int error;
+};
+struct le_attreq {
+       	uint8_t opcode;
 	void *cparam;
 	size_t clen;
 	void *rparam;
@@ -84,6 +89,7 @@ le_att_read_group_req_long {
 int le_attsend(int s, uint8_t opc, void *param, size_t plen);
 int le_attrecv(int s, void *buf, size_t len, time_t to);
 int le_attreq(int s, struct le_attreq *r, time_t to);
-void * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type);
+struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type);
+int att_close(struct att_session *ss);
 
 #endif /* _ATT_H_ */
