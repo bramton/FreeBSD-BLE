@@ -13,13 +13,16 @@
 //#include <stdio.h>
 //#include <inttypes.h>
 //#include <time.h>
-//#include <unistd.h>
 
 #define L2CAP_SOCKET_CHECKED
 #include <bluetooth.h>
+
 #include <endian.h>
+#include <poll.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
+#include <unistd.h>
 #include <sys/socket.h>
 
 #include "att.h"
@@ -85,6 +88,61 @@ fail:
 int 
 att_close(struct att_session *ss)
 {
+}
+
+int
+att_exchange_mtu(struct att_session *ss)
+{
+
+}
+
+int
+att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t len)
+{
+	uint8_t pdu[3];
+
+	if (ss == NULL || handle == 0x0000) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+        pdu[0] = ATT_OP_READ_REQ;
+	le16enc(pdu + 1, handle);
+
+	att_transaction(ss, pdu, sizeof(pdu), buf, len);
+}
+
+int
+att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdu_len, void *rcv, const size_t rcv_len)
+{
+	if (pdu_len == 0 || rcv_len == 0 || rcv_len > ATT_PDU_MAX) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	if (att_send(ss, pdu, pdu_len) < 0)
+		return (-1);
+}
+
+int
+att_recv(struct att_session *ss,)
+{
+	struct pollfd pfd;
+
+	pfd.fs = att->so;
+	pdf.events = POLLIN;
+
+
+
+}
+
+int
+att_send(struct att_session *ss, const uint8_t *pdu,const size_t len)
+{
+	while(write(ss->so, pdu, len)
+			if (errno != EINTR)
+				return (-1);
+	return (0);
 }
 
 /* Derived from bt_devreq() */

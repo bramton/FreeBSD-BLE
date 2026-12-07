@@ -40,10 +40,21 @@
 #define ATT_OP_MULTI_HANDLE_NTF 0x23
 
 #define ATT_OPC_METHOD_MSK 0x3f
+
+#define ATT_PDU_MAX 512
+#define ATT_TIMO_S 30 /* Time out for transactions (s) */
+
 struct att_session {
 	int so; /* Socket L2CAP */
 	int error;
 };
+
+struct att_pdu {
+       	uint8_t opcode;
+	uint8_t *value;
+	size_t len;
+};
+
 struct le_attreq {
        	uint8_t opcode;
 	void *cparam;
