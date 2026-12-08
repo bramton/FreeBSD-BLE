@@ -124,13 +124,30 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdu_len
 		return (-1);
 }
 
+/*
+ * Receive one PDU.
+ */
 int
-att_recv(struct att_session *ss,)
+att_recv(struct att_session *ss, const struct timespec *to)
 {
 	struct pollfd pfd;
+	int n;
 
 	pfd.fs = att->so;
 	pdf.events = POLLIN;
+
+	n = ppoll(&pdf, 1, to, NULL);
+	if (n == 0) {
+		errno = ETIMEDOUT;
+		return (-1);
+	}
+
+	if (n != EINTR)
+		return (-1)
+	
+	
+
+
 
 
 
