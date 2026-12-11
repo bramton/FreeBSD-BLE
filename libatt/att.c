@@ -76,10 +76,31 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	}
 	bdaddr_copy(&sa.l2cap_bdaddr, r);
 	if (connect(ss->so, (struct sockaddr *) &sa, sizeof(sa)) < 0) {
-	    perror("Failed to connect to l2cap socket");
+	    	perror("Failed to connect to l2cap socket");
 		ss->error = errno;
 	    goto fail;
 	}
+
+	/* Determine current MTU */
+	if (bdaddr_type == BDADDR_LE_PUBLIC) {
+		ss->mtu = ATT_MTU_MIN_LE;
+	} else {
+		socklen_t len = sizeof(ss->mtu);
+		if (getsockopt(ss->so, SOL_L2CAP, SO_L2CAP_IMTU, &ss->mtu, &len) == -1) {
+			ss->error = errno;
+			goto fail;
+		}
+		if (ss->mtu < ATT_MTU_MIN_LE) {
+			ss->error = EINVAL;
+			goto fail;
+		}
+	}
+
+	if ((ss->rsp = malloc(ATT_PDU_MAX)) == NULL) {
+		ss->error = ENOMEM;
+		goto fail;
+	}
+
 
 fail:
 	return ss;
@@ -101,7 +122,7 @@ att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t 
 {
 	uint8_t pdu[3];
 
-	if (ss == NULL || handle == 0x0000) {
+	if (ss == NULL || handle == 0x0000 || buf == NULL || len == NULL) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -113,44 +134,97 @@ att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t 
 }
 
 int
-att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdu_len, void *rcv, const size_t rcv_len)
+att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len)
 {
-	if (pdu_len == 0 || rcv_len == 0 || rcv_len > ATT_PDU_MAX) {
+	struct timespec tend;
+	ssize_t n;
+
+	if (pdulen == 0)
 		errno = EINVAL;
 		return (-1);
 	}
 
-	if (att_send(ss, pdu, pdu_len) < 0)
+	if (att_send(ss, pdu, pdulen) < 0)
 		return (-1);
+
+	if (clock_gettime(CLOCK_MONOTONIC, &tend) == -1)
+		return (-1);
+	tend.tv_sec += ATT_TIMO;
+
+
+	for (;;) {
+		n = att_recv(ss, &tend);
+		if (n == -1) {
+			error = errno;
+			if (error == ETIMEDOUT)
+				ss->state = ATT_STATE_TIMOUT;
+			goto out;
+		}
+
+		/* Response has opcode of request + 1 */
+		if ((ss->rsp[0] + 1) == pdu[0]) {
+			if ((size_t)(n-1) > len) {
+				error = EMSGSIZE;
+				goto out;
+			}
+			memcpy(buf, ss->rsp + 1, len);
+			n--;
+			return n;
+		}
+
+
+	}
+out:
+
 }
 
 /*
  * Receive one PDU.
  */
 int
-att_recv(struct att_session *ss, const struct timespec *to)
+att_recv(struct att_session *ss, const struct timespec *tend)
 {
 	struct pollfd pfd;
-	int n;
+	struct timespec tnow, tleft;
+	int r;
+	ssize_t n;
 
-	pfd.fs = att->so;
+	pfd.fd = ss->so;
 	pdf.events = POLLIN;
 
-	n = ppoll(&pdf, 1, to, NULL);
-	if (n == 0) {
-		errno = ETIMEDOUT;
-		return (-1);
+	for (;;) {
+		if (clock_gettime(CLOCK_MONOTONIC, &tnow) == -1)
+			return (-1);
+
+		if (timespeccmp(&now, tend, <)) {
+			timespecsub(tend, &tnow, &tleft); /* tleft = tnow - tend */
+		} else {
+			errno = ETIMEDOUT;
+			return (-1);
+		}
+
+		r = ppoll(&pdf, 1, tleft, NULL);
+		if (r < 0 && errno == EINTR)
+			continue; /* Recompute remaining time */
+		if (r < 0 && ernno != EINTR)
+			return (-1);
+		if (r == 0) {
+			errno = ETIMEDOUT;
+			return (-1);
+		}
+		
+		n = recv(ss->so, ss->rsp, ATT_PDU_MAX, MSG_DONTWAIT);
+		if (n < 0 && errno == EINTR)
+			continue; /* Recompute remaining time */
+		if (n < 0 && ernno != EINTR)
+			return (-1);
+		if (n == 0) {
+			errno = ECONNRESET;
+			return (-1);
+		}
+
+		return (n);
 	}
-
-	if (n != EINTR)
-		return (-1)
-	
-	
-
-
-
-
-
 }
 
 int

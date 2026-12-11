@@ -41,12 +41,16 @@
 
 #define ATT_OPC_METHOD_MSK 0x3f
 
-#define ATT_PDU_MAX 512
-#define ATT_TIMO_S 30 /* Time out for transactions (s) */
+#define ATT_MTU_MIN_LE 23 /* Actually specified by GATT */
+#define ATT_PDU_MAX 512+5
+#define ATT_TIMO     30 /* Time out for transactions (s) */
 
 struct att_session {
 	int so; /* Socket L2CAP */
 	int error;
+	uint8_t state;
+	uint16_t mtu;
+	uint8_t *rsp;
 };
 
 struct att_pdu {
