@@ -100,6 +100,7 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 			error = EINVAL;
 			goto fail;
 		}
+		ss->mtu = MIN(ss->mtu, ATT_PDU_MAX);
 	}
 
 	/* Allocate 1 extra, to detect oversized messages */
