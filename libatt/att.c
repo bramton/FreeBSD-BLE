@@ -76,10 +76,10 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	}
 
 	/* Connect to remote address */
-	if (bdaddr_type == BDADDR_BREDR) {
-		sa.l2cap_psm = htole16(NG_L2CAP_PSM_ATT);
-	} else {
+	if (bdaddr_type != BDADDR_BREDR) {
 		sa.l2cap_cid = NG_L2CAP_ATT_CID;
+	} else {
+		sa.l2cap_psm = htole16(NG_L2CAP_PSM_ATT);
 	}
 	bdaddr_copy(&sa.l2cap_bdaddr, r);
 	if (connect(ss->so, (struct sockaddr *) &sa, sizeof(sa)) < 0) {
@@ -88,7 +88,7 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	}
 
 	/* Determine current MTU */
-	if (bdaddr_type == BDADDR_LE_PUBLIC) {
+	if (bdaddr_type != BDADDR_BREDR) {
 		ss->mtu = ATT_MTU_MIN_LE;
 	} else {
 		socklen_t len = sizeof(ss->mtu);
@@ -102,7 +102,8 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 		}
 	}
 
-	if ((ss->rsp = malloc(ATT_PDU_MAX)) == NULL) {
+	/* Allocate 1 extra, to detect oversized messages */
+	if ((ss->rsp = malloc(ATT_PDU_MAX + 1)) == NULL) {
 		error = ENOMEM;
 		goto fail;
 	}
@@ -248,7 +249,7 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 			return (-1);
 		}
 		
-		n = recv(ss->so, ss->rsp, ATT_PDU_MAX, MSG_DONTWAIT);
+		n = recv(ss->so, ss->rsp, ATT_PDU_MAX + 1, MSG_DONTWAIT);
 		if (n < 0) {
 		       	if (errno == EINTR || errno == EAGAIN)
 				continue; /* Recompute remaining time */
