@@ -53,13 +53,7 @@
 
 #define ATT_STATE_TIMO 0x01
 
-struct att_session {
-	int so; /* Socket L2CAP */
-	int error;
-	uint8_t state;
-	uint16_t mtu;
-	uint8_t *rsp;
-};
+struct att_session;
 
 struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type);
 void att_close(struct att_session *ss);
