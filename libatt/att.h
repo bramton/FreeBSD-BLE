@@ -6,9 +6,9 @@
 #ifndef _ATT_H_
 #define _ATT_H_
 
+#include <bluetooth.h>
+#include <time.h>
 #include <sys/types.h>
-
-#include <uuid.h>
 
 #define ATT_OP_ERR 1
 #define ATT_OP_MTU_REQ 2
@@ -29,21 +29,29 @@
 #define ATT_OP_READ_BY_GROUP_RES 0x11
 #define ATT_OP_WRITE_REQ 0x12
 #define ATT_OP_WRITE_RES 0x13
-#define ATT_OP_WRITE_CMD 0x52
-#define ATT_OP_WRITE_SGN_CMD 0xd2
 #define ATT_OP_PREP_WRITE_REQ 0x16
 #define ATT_OP_PREP_WRITE_RES 0x17
-#define ATT_OP_EXE_WRITE_RSP 0x18
+#define ATT_OP_EXE_WRITE_REQ 0x18
+#define ATT_OP_EXE_WRITE_RSP 0x19
+
 #define ATT_OP_HANDLE_NTF 0x1b
 #define ATT_OP_HANDLE_IND 0x1d
 #define ATT_OP_HANDLE_CFM 0x1e
+
+#define ATT_OP_MULTI_VAR_REQ 0x20
+#define ATT_OP_MULTI_VAR_RSP 0x21
+
 #define ATT_OP_MULTI_HANDLE_NTF 0x23
+#define ATT_OP_WRITE_CMD 0x52
+#define ATT_OP_WRITE_SGN_CMD 0xd2
 
 #define ATT_OPC_METHOD_MSK 0x3f
 
 #define ATT_MTU_MIN_LE 23 /* Actually specified by GATT */
-#define ATT_PDU_MAX 512+5
+#define ATT_PDU_MAX (512 + 5)
 #define ATT_TIMO     30 /* Time out for transactions (s) */
+
+#define ATT_STATE_TIMO 0x01
 
 struct att_session {
 	int so; /* Socket L2CAP */
@@ -53,58 +61,12 @@ struct att_session {
 	uint8_t *rsp;
 };
 
-struct att_pdu {
-       	uint8_t opcode;
-	uint8_t *value;
-	size_t len;
-};
-
-struct le_attreq {
-       	uint8_t opcode;
-	void *cparam;
-	size_t clen;
-	void *rparam;
-	size_t rlen;
-};
-
-struct __attribute__((packed))
-le_att_error_rsp {
-	uint8_t req_opc;
-	uint16_t handle;
-	uint8_t code;
-};
-
-/* Used by both the request and response */
-struct __attribute__((packed))
-le_att_exchange_mtu_msg {
-	uint16_t mtu_size;
-};
-
-struct __attribute__((packed))
-le_att_find_info_req {
-	uint16_t start;
-	uint16_t end;
-};
-
-struct __attribute__((packed))
-le_att_read_group_req_short {
-	uint16_t start;
-	uint16_t end;
-	uint16_t type;
-};
-
-struct __attribute__((packed))
-le_att_read_group_req_long {
-	uint16_t start;
-	uint16_t end;
-	uuid_t type;
-};
-
-
-int le_attsend(int s, uint8_t opc, void *param, size_t plen);
-int le_attrecv(int s, void *buf, size_t len, time_t to);
-int le_attreq(int s, struct le_attreq *r, time_t to);
 struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type);
-int att_close(struct att_session *ss);
+void att_close(struct att_session *ss);
+static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len);
+static int att_send(struct att_session *ss, const uint8_t *pdu, const size_t len);
+static int att_recv(struct att_session *ss, const struct timespec *tend);
+
+ssize_t att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t len);
 
 #endif /* _ATT_H_ */
