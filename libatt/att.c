@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#define L2CAP_SOCKET_CHECKED
-#include <bluetooth.h>
+
+#include <sys/socket.h>
+#include <sys/time.h>
 
 #include <endian.h>
 #include <errno.h>
@@ -16,8 +17,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#include <sys/socket.h>
-#include <sys/time.h>
+#define L2CAP_SOCKET_CHECKED
+#include <bluetooth.h>
 
 #include "att.h"
 
@@ -30,6 +31,10 @@ struct att_session {
 	uint16_t mtu;
 	uint8_t *rsp;
 };
+
+static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len);
+static int att_send(struct att_session *ss, const uint8_t *pdu, const size_t len);
+static ssize_t att_recv(struct att_session *ss, const struct timespec *tend);
  
 struct att_session *
 att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
@@ -42,15 +47,14 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 		goto fail;
 	}
 
-	if (bdaddr_type != BDADDR_BREDR &&  bdaddr_type != BDADDR_LE_PUBLIC) {
-		ss->error = EINVAL;
-		goto fail;
+	if (bdaddr_type != BDADDR_BREDR && bdaddr_type != BDADDR_LE_PUBLIC && bdaddr_type != BDADDR_LE_RANDOM) {
+		errno = EINVAL;
+		return (-1);
 	}
 
-	if ((ss = calloc(1, sizeof(*ss))) == NULL) {
-		ss->error = errno;
-		goto fail;
-	}
+	if ((ss = calloc(1, sizeof(*ss))) == NULL)
+		return (-1);
+	ss->so = -1; /* prevent closing descriptor 0 if socket() fails */
 
 	ss->so = socket(PF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTO_L2CAP);
 	if (ss->so < 0) {
@@ -78,7 +82,6 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	}
 	bdaddr_copy(&sa.l2cap_bdaddr, r);
 	if (connect(ss->so, (struct sockaddr *) &sa, sizeof(sa)) < 0) {
-	    	perror("Failed to connect to l2cap socket");
 		ss->error = errno;
 	    	goto fail;
 	}
@@ -116,7 +119,7 @@ void
 att_close(struct att_session *ss)
 {
 	if (ss != NULL) {
-		if (ss->so >= 0)
+		if (ss->so > 0)
 			close(ss->so);
 		if (ss->rsp != NULL)
 			free(ss->rsp);
@@ -154,7 +157,7 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen,
 {
 	struct timespec tend;
 	ssize_t n;
-	uint8_t opc = pdu[0];
+	uint8_t opc;
 
 	if (ss->state == ATT_STATE_TIMO) {
 		errno = ETIMEDOUT;
@@ -165,6 +168,8 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen,
 		errno = EINVAL;
 		return (-1);
 	}
+
+	opc = pdu[0];
 
 	/* Only plain requests: even opcode, no command/signature flags */
 	if (((opc & 1) != 0) || ((opc & ~ATT_OPC_METHOD_MSK) != 0) || (opc == ATT_OP_HANDLE_CFM)) {
@@ -209,7 +214,7 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen,
 /*
  * Receive one PDU.
  */
-static int
+static ssize_t
 att_recv(struct att_session *ss, const struct timespec *tend)
 {
 	struct pollfd pfd;
@@ -232,20 +237,22 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 		}
 
 		r = ppoll(&pfd, 1, &tleft, NULL);
-		if (r < 0 && errno == EINTR)
-			continue; /* Recompute remaining time */
-		if (r < 0 && errno != EINTR)
+		if (r < 0) {
+		       	if (errno == EINTR || errno == EAGAIN)
+				continue; /* Recompute remaining time */
 			return (-1);
+		}
 		if (r == 0) {
 			errno = ETIMEDOUT;
 			return (-1);
 		}
 		
 		n = recv(ss->so, ss->rsp, ATT_PDU_MAX, MSG_DONTWAIT);
-		if (n < 0 && errno == EINTR)
-			continue; /* Recompute remaining time */
-		if (n < 0 && errno != EINTR)
+		if (n < 0) {
+		       	if (errno == EINTR || errno = EAGAIN)
+				continue; /* Recompute remaining time */
 			return (-1);
+		}
 		if (n == 0) {
 			errno = ECONNRESET;
 			return (-1);
@@ -262,14 +269,21 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 static int
 att_send(struct att_session *ss, const uint8_t *pdu,const size_t len)
 {
+	ssize_t n;
+
 	if (len == 0 || len > ss->mtu) {
 		errno = EINVAL;
 		return (-1);
 	}
 
-	while(write(ss->so, pdu, len)) {
+	while((n = write(ss->so, pdu, len)) < 0) {
 		if (errno != EINTR)
 			return (-1);
+	}
+
+	if ((size_t)n != len) {
+		errno = EIO;
+		return (-1);
 	}
 
 	return (0);
