@@ -41,24 +41,25 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 {
 	struct sockaddr_l2cap sa;
 	struct att_session *ss = NULL;
+	int error = 0;
 
 	if (l == NULL || r == NULL) {
-		ss->error = EINVAL;
-		goto fail;
+		errno = EINVAL;
+		return (NULL);
 	}
 
 	if (bdaddr_type != BDADDR_BREDR && bdaddr_type != BDADDR_LE_PUBLIC && bdaddr_type != BDADDR_LE_RANDOM) {
 		errno = EINVAL;
-		return (-1);
+		return (NULL);
 	}
 
 	if ((ss = calloc(1, sizeof(*ss))) == NULL)
-		return (-1);
+		return (NULL);
 	ss->so = -1; /* prevent closing descriptor 0 if socket() fails */
 
 	ss->so = socket(PF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTO_L2CAP);
 	if (ss->so < 0) {
-		ss->error = errno;
+		error = errno;
 		goto fail;
 	}
 
@@ -70,19 +71,19 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	bdaddr_copy(&sa.l2cap_bdaddr, l);
 
 	if (bind(ss->so, (struct sockaddr *) &sa, sizeof(sa)) < 0) {
-		ss->error = errno;
+		error = errno;
 		goto fail;
 	}
 
 	/* Connect to remote address */
-	if (bdaddr_type == BDADDR_LE_PUBLIC) {
-		sa.l2cap_cid = NG_L2CAP_ATT_CID;
-	} else {
+	if (bdaddr_type == BDADDR_BREDR) {
 		sa.l2cap_psm = htole16(NG_L2CAP_PSM_ATT);
+	} else {
+		sa.l2cap_cid = NG_L2CAP_ATT_CID;
 	}
 	bdaddr_copy(&sa.l2cap_bdaddr, r);
 	if (connect(ss->so, (struct sockaddr *) &sa, sizeof(sa)) < 0) {
-		ss->error = errno;
+		error = errno;
 	    	goto fail;
 	}
 
@@ -92,34 +93,34 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	} else {
 		socklen_t len = sizeof(ss->mtu);
 		if (getsockopt(ss->so, SOL_L2CAP, SO_L2CAP_IMTU, &ss->mtu, &len) == -1) {
-			ss->error = errno;
+			error = errno;
 			goto fail;
 		}
 		if (ss->mtu < ATT_MTU_MIN_LE) {
-			ss->error = EINVAL;
+			error = EINVAL;
 			goto fail;
 		}
 	}
 
 	if ((ss->rsp = malloc(ATT_PDU_MAX)) == NULL) {
-		ss->error = ENOMEM;
+		error = ENOMEM;
 		goto fail;
 	}
 
-	ss->error = 0;
+	ss->error = error;
 	return ss;
 
 fail:
-	errno = ss->error;
 	att_close(ss);
-	return NULL;
+	errno = error;
+	return (NULL);
 }
 
 void 
 att_close(struct att_session *ss)
 {
 	if (ss != NULL) {
-		if (ss->so > 0)
+		if (ss->so >= 0)
 			close(ss->so);
 		if (ss->rsp != NULL)
 			free(ss->rsp);
@@ -238,7 +239,7 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 
 		r = ppoll(&pfd, 1, &tleft, NULL);
 		if (r < 0) {
-		       	if (errno == EINTR || errno == EAGAIN)
+		       	if (errno == EINTR)
 				continue; /* Recompute remaining time */
 			return (-1);
 		}
@@ -249,7 +250,7 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 		
 		n = recv(ss->so, ss->rsp, ATT_PDU_MAX, MSG_DONTWAIT);
 		if (n < 0) {
-		       	if (errno == EINTR || errno = EAGAIN)
+		       	if (errno == EINTR || errno == EAGAIN)
 				continue; /* Recompute remaining time */
 			return (-1);
 		}
