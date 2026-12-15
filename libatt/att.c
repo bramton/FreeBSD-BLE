@@ -5,17 +5,20 @@
  */
 
 
+#include <sys/param.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 
 #include <endian.h>
 #include <errno.h>
 #include <poll.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include <uuid.h>
 
 #define L2CAP_SOCKET_CHECKED
 #include <bluetooth.h>
@@ -26,7 +29,8 @@
 
 struct att_session {
 	int so; /* Socket L2CAP */
-	int error;
+	uint8_t errcode;
+	uint16_t errhandle;
 	uint8_t state;
 	uint16_t mtu;
 	uint8_t *rsp;
@@ -35,6 +39,31 @@ struct att_session {
 static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len);
 static int att_send(struct att_session *ss, const uint8_t *pdu, const size_t len);
 static ssize_t att_recv(struct att_session *ss, const struct timespec *tend);
+
+/* Bluetooth Base UUID 00000000-0000-1000-8000-00805F9B34FB */
+/* Should add to libbluetooth somewhere (see also sdp.c) */
+static const uuid_t BT_BASE_UUID = {
+	.time_low = 0x00000000,
+	.time_mid = 0x0000,
+	.time_hi_and_version = 0x1000,
+	.clock_seq_hi_and_reserved = 0x80,
+	.clock_seq_low = 0x00,
+	.node = { 0x00, 0x80, 0x5f, 0x9b, 0x34, 0xfb }
+};
+
+/* Returns true if uuid is 2 octet version */
+static bool
+att_uuid_is16(const uuid_t *u)
+{
+	if (u->time_low > 0xffff || u->time_mid != 0 ||
+			u->time_hi_and_version != 0x1000 ||
+			memcmp(&u->clock_seq_hi_and_reserved, &BT_BASE_UUID.clock_seq_hi_and_reserved, 8)) {
+			return (false);
+			} else {
+			return (true);
+			}
+
+}
  
 struct att_session *
 att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
@@ -109,7 +138,6 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 		goto fail;
 	}
 
-	ss->error = error;
 	return ss;
 
 fail:
@@ -153,6 +181,31 @@ att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t 
 	le16enc(pdu + 1, handle);
 
 	return(att_transaction(ss, pdu, sizeof(pdu), buf, len));
+}
+
+ssize_t
+att_read_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, const size_t len)
+{
+	size_t pdu_len = 21; /* Max length of pdu */
+	uint8_t pdu[pdu_len];
+
+	if (hstart == 0x0000 || (hstart > hend)) {
+			errno = EINVAL;
+			return (-1);
+			}
+
+	pdu[0] = ATT_OP_READ_TYPE_REQ;
+	le16enc(pdu + 1, hstart);
+	le16enc(pdu + 3, hend);
+
+	if (att_uuid_is16(type)) {
+		le16enc(pdu + 5, type->time_low);
+		pdu_len -= 14;
+	} else {
+		uuid_enc_le(pdu + 5, type);
+	}
+
+	return(att_transaction(ss, pdu, pdu_len, buf, len));
 }
 
 static ssize_t
@@ -209,6 +262,8 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen,
 		/* Error response*/
 		if (ss->rsp[0] == ATT_OP_ERR && n == 5 && ss->rsp[1] == pdu[0]) {
 			errno = EPROTO;
+			ss->errcode = ss->rsp[4];
+			ss->errhandle = le16dec(ss->rsp + 2);
 			return (-1);
 		}
 	}
