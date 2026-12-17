@@ -64,6 +64,13 @@ att_uuid_is16(const uuid_t *u)
 			}
 
 }
+
+static int
+att_notify(uint8_t *rsp)
+{
+	printf("Received notification, handle: %x,%x\n", rsp[0], rsp[1]);
+	return (0);
+}
  
 struct att_session *
 att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
@@ -184,7 +191,7 @@ att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t 
 }
 
 ssize_t
-att_read_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, const size_t len)
+att_read_type(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *buf, const size_t len)
 {
 	size_t pdu_len = 21; /* Max length of pdu */
 	uint8_t pdu[pdu_len];
@@ -192,7 +199,7 @@ att_read_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid
 	if (hstart == 0x0000 || (hstart > hend)) {
 			errno = EINVAL;
 			return (-1);
-			}
+	}
 
 	pdu[0] = ATT_OP_READ_TYPE_REQ;
 	le16enc(pdu + 1, hstart);
@@ -254,8 +261,7 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen,
 				errno = EMSGSIZE;
 				return (-1);
 			}
-			n--;
-			memcpy(buf, ss->rsp + 1, n);
+			memcpy(buf, ss->rsp + 1, --n);
 			return n;
 		}
 
@@ -266,11 +272,15 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen,
 			ss->errhandle = le16dec(ss->rsp + 2);
 			return (-1);
 		}
+
+		/* Notification */
+		if (ss->rsp[0] == ATT_OP_HANDLE_NTF)
+		       att_notify(ss->rsp + 1);	
 	}
 }
 
 /*
- * Receive one PDU.
+ * Receive one PDU. Pass tend NULL to poll once 
  */
 static ssize_t
 att_recv(struct att_session *ss, const struct timespec *tend)
@@ -287,12 +297,12 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 		if (clock_gettime(CLOCK_MONOTONIC, &tnow) == -1)
 			return (-1);
 
-		if (timespeccmp(&tnow, tend, <)) {
+		if (tend == NULL)
+			timespecclear(&tleft); /* still poll once, zero wait */
+		else if (timespeccmp(&tnow, tend, <))
 			timespecsub(tend, &tnow, &tleft); /* tleft = tend - tnow */
-		} else {
-			errno = ETIMEDOUT;
-			return (-1);
-		}
+		else
+			timespecclear(&tleft); /* still poll once, zero wait */
 
 		r = ppoll(&pfd, 1, &tleft, NULL);
 		if (r < 0) {

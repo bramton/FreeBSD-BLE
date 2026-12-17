@@ -59,5 +59,6 @@ struct att_session;
 struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type);
 void att_close(struct att_session *ss);
 ssize_t att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t len);
+ssize_t att_read_type(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *buf, const size_t len);
 
 #endif /* _ATT_H_ */
