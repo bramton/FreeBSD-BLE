@@ -10,6 +10,7 @@
 
 #include <bluetooth.h>
 #include <time.h>
+#include <uuid.h>
 
 #define ATT_OP_ERR 1
 #define ATT_OP_MTU_REQ 2
@@ -51,10 +52,17 @@
 #define ATT_MTU_MIN_LE 23 /* Actually specified by GATT */
 #define ATT_PDU_MAX (512 + 5)
 #define ATT_TIMO     30 /* Time out for transactions (s) */
+#define ATT_READ_TYPE_REQ_MAX (1 + 2 + 2 + 16) /* Opcode, start, end, 128-bit UUID */
+
+
 
 #define ATT_STATE_TIMO 0x01
 
 struct att_session;
+struct att_info {
+	uint16_t handle;
+	uuid_t uuid;
+};
 
 struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type);
 void att_close(struct att_session *ss);

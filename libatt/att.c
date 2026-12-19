@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 
+#include <assert.h>
 #include <endian.h>
 #include <errno.h>
 #include <poll.h>
@@ -39,6 +40,7 @@ struct att_session {
 static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len);
 static int att_send(struct att_session *ss, const uint8_t *pdu, const size_t len);
 static ssize_t att_recv(struct att_session *ss, const struct timespec *tend);
+static void att_uuid_from_wire(uuid_t *uuid, const uint8_t *buf, size_t size);
 
 /* Bluetooth Base UUID 00000000-0000-1000-8000-00805F9B34FB */
 /* Should add to libbluetooth somewhere (see also sdp.c) */
@@ -175,6 +177,51 @@ att_close(struct att_session *ss)
 //}
 
 ssize_t
+att_find_info(struct att_session *ss, const uint16_t hstart, const uint16_t hend, struct att_info *info, const size_t ninfo)
+{
+	uint8_t pdu[5], rsp[ATT_PDU_MAX];
+	ssize_t r;
+	size_t esize, ne;
+
+
+	if (hstart == 0x0000 || (hstart > hend) || info == NULL || ninfo == 0) {
+			errno = EINVAL;
+			return (-1);
+	}
+
+	pdu[0] = ATT_OP_FIND_INFO_REQ;
+	le16enc(pdu + 1, hstart);
+	le16enc(pdu + 3, hend);
+	r = att_transaction(ss, pdu, sizeof(pdu), rsp, sizeof(rsp));
+	if (r < 0)
+		return (-1);
+
+	/* minimal response msg is format(1) + handle(2) + uuid_16bit(2)  = 5 octets */
+	if (r < 5 || (rsp[0] != 0x01 && rsp[0] != 0x02)) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	/* size of an entry <handle, uuid> */
+	esize = 2 + (rsp[1] == 1 ? 2 : 16);
+	if ((size_t)(r - 1) % esize != 0) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	ne = (size_t)(r - 1) / esize; /* number of entries */
+	if (ne > ninfo)
+		ne = ninfo;
+	for (int i = 0; i < ne; i++) {
+		const uint8_t *p = &rsp[1 + i*esize];
+		info[i].handle = le16dec(p);	
+		att_uuid_from_wire(&info[i].uuid, p + 2, esize - 2);
+	}
+}
+
+
+
+ssize_t
 att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t len)
 {
 	uint8_t pdu[3];
@@ -193,10 +240,11 @@ att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t 
 ssize_t
 att_read_type(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *buf, const size_t len)
 {
-	size_t pdu_len = 21; /* Max length of pdu */
-	uint8_t pdu[pdu_len];
+	size_t pdu_len;
+	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
+	uint8_t uuid[16];
 
-	if (hstart == 0x0000 || (hstart > hend)) {
+	if (hstart == 0x0000 || (hstart > hend) || type == NULL) {
 			errno = EINVAL;
 			return (-1);
 	}
@@ -207,9 +255,13 @@ att_read_type(struct att_session *ss, const uint16_t hstart, const uint16_t hend
 
 	if (att_uuid_is16(type)) {
 		le16enc(pdu + 5, type->time_low);
-		pdu_len -= 14;
+		pdu_len = 1 + 2 + 2 + 2;
 	} else {
-		uuid_enc_le(pdu + 5, type);
+		uuid_enc_be(uuid, type);
+		/* 128-bit UUID, least significant byte first */
+		for (int i = 0; i <  16; i++)
+			pdu[5 + i] = uuid[15 - i];
+		pdu_len = ATT_READ_TYPE_REQ_MAX;
 	}
 
 	return(att_transaction(ss, pdu, pdu_len, buf, len));
@@ -356,3 +408,21 @@ att_send(struct att_session *ss, const uint8_t *pdu,const size_t len)
 
 	return (0);
 }
+
+static void
+att_uuid_from_wire(uuid_t *uuid, const uint8_t *buf, size_t size)
+{
+	uint8_t be[16];
+
+	assert(size == 2 || size == 16);
+	if (size == 2) {
+		*uuid = BT_BASE_UUID;
+		uuid->time_low = le16dec(buf);
+		return;
+	}
+
+	for (int i = 0; i < 16; i++)
+		be[i] = buf[15 - i];
+	uuid_dec_be(be, uuid);
+}
+
