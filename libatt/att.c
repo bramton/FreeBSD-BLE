@@ -177,14 +177,14 @@ att_close(struct att_session *ss)
 //}
 
 ssize_t
-att_find_info(struct att_session *ss, const uint16_t hstart, const uint16_t hend, struct att_info *info, const size_t ninfo)
+att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att_info *info, size_t ninfo)
 {
 	uint8_t pdu[5], rsp[ATT_PDU_MAX];
 	ssize_t r;
 	size_t esize, ne;
 
 
-	if (hstart == 0x0000 || (hstart > hend) || info == NULL || ninfo == 0) {
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || info == NULL || ninfo == 0) {
 			errno = EINVAL;
 			return (-1);
 	}
@@ -203,7 +203,7 @@ att_find_info(struct att_session *ss, const uint16_t hstart, const uint16_t hend
 	}
 
 	/* size of an entry <handle, uuid> */
-	esize = 2 + (rsp[1] == 1 ? 2 : 16);
+	esize = 2 + (rsp[0] == 1 ? 2 : 16);
 	if ((size_t)(r - 1) % esize != 0) {
 		errno = EBADMSG;
 		return (-1);
@@ -212,52 +212,57 @@ att_find_info(struct att_session *ss, const uint16_t hstart, const uint16_t hend
 	ne = (size_t)(r - 1) / esize; /* number of entries */
 	if (ne > ninfo)
 		ne = ninfo;
-	for (int i = 0; i < ne; i++) {
+	for (size_t i = 0; i < ne; i++) {
 		const uint8_t *p = &rsp[1 + i*esize];
 		info[i].handle = le16dec(p);	
 		att_uuid_from_wire(&info[i].uuid, p + 2, esize - 2);
 	}
+
+	return (ssize_t)ne;
 }
 
 
 
 ssize_t
-att_find_by_type_value(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *val, const size_t nval, void *buf, const size_t nbuf)
+att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *val, size_t nval, void *buf, size_t nbuf)
 {
-	uint8_t pdu[7 + nval]
+	uint8_t pdu[7 + nval];
+	ssize_t r;
 
-	if (hstart == 0x0000 || (hstart > hend) || type == NULL || val == NULL) {
-			errno = EINVAL;
-			return (-1);
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || (val == NULL && nval != 0) || type->time_low > 0xFFFF || nval > (ss->mtu - 7)) {
+		errno = EINVAL;
+		return (-1);
 	}
 
-	if (type->time_low > 0xFFFF || nval > (ss->mtu - 7)) {
-			errno = EINVAL;
-			return (-1);
+	if (!att_uuid_is16(type)) {
+		errno = EINVAL;
+		return (-1);
 	}
 
 	pdu[0] = ATT_OP_FIND_BY_TYPE_VALUE_REQ;
 	le16enc(pdu + 1, hstart);
 	le16enc(pdu + 3, hend);
 	le16enc(pdu + 5, (uint16_t)type->time_low);
-	memcpy(pdu + 7, val, nval);
+	if (nval > 0)
+		memcpy(pdu + 7, val, nval);
 
 	r = att_transaction(ss, pdu, sizeof(pdu), buf, nbuf);
 	if (r < 0)
 		return (-1);
 
-	if (r < 4 || (r % 4) != 0)
+	if (r < 4 || (r % 4) != 0) {
 		errno = EBADMSG;
 		return (-1);
 	}
 
-	return r;
+
+	return (r);
 }
 
 
 
 ssize_t
-att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t len)
+att_read(struct att_session *ss, uint16_t handle, void *buf, size_t len)
 {
 	uint8_t pdu[3];
 
@@ -273,7 +278,7 @@ att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t 
 }
 
 ssize_t
-att_read_by_type(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *buf, const size_t len)
+att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t len)
 {
 	size_t pdu_len;
 	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
@@ -284,7 +289,7 @@ att_read_by_type(struct att_session *ss, const uint16_t hstart, const uint16_t h
 			return (-1);
 	}
 
-	pdu[0] = ATT_OP_READ_TYPE_REQ;
+	pdu[0] = ATT_OP_READ_BY_TYPE_REQ;
 	le16enc(pdu + 1, hstart);
 	le16enc(pdu + 3, hend);
 
@@ -303,7 +308,7 @@ att_read_by_type(struct att_session *ss, const uint16_t hstart, const uint16_t h
 }
 
 static ssize_t
-att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len)
+att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void *buf, size_t nbuf)
 {
 	struct timespec tend;
 	ssize_t n;
@@ -344,7 +349,7 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen,
 
 		/* Response has opcode of request + 1 */
 		if ((ss->rsp[0]) == pdu[0] + 1) {
-			if ((size_t)(n-1) > len) {
+			if ((size_t)(n-1) > nbuf) {
 				errno = EMSGSIZE;
 				return (-1);
 			}
