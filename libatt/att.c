@@ -222,6 +222,41 @@ att_find_info(struct att_session *ss, const uint16_t hstart, const uint16_t hend
 
 
 ssize_t
+att_find_by_type_value(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *val, const size_t nval, void *buf, const size_t nbuf)
+{
+	uint8_t pdu[7 + nval]
+
+	if (hstart == 0x0000 || (hstart > hend) || type == NULL || val == NULL) {
+			errno = EINVAL;
+			return (-1);
+	}
+
+	if (type->time_low > 0xFFFF || nval > (ss->mtu - 7)) {
+			errno = EINVAL;
+			return (-1);
+	}
+
+	pdu[0] = ATT_OP_FIND_BY_TYPE_VALUE_REQ;
+	le16enc(pdu + 1, hstart);
+	le16enc(pdu + 3, hend);
+	le16enc(pdu + 5, (uint16_t)type->time_low);
+	memcpy(pdu + 7, val, nval);
+
+	r = att_transaction(ss, pdu, sizeof(pdu), buf, nbuf);
+	if (r < 0)
+		return (-1);
+
+	if (r < 4 || (r % 4) != 0)
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	return r;
+}
+
+
+
+ssize_t
 att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t len)
 {
 	uint8_t pdu[3];
@@ -238,7 +273,7 @@ att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t 
 }
 
 ssize_t
-att_read_type(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *buf, const size_t len)
+att_read_by_type(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *buf, const size_t len)
 {
 	size_t pdu_len;
 	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
