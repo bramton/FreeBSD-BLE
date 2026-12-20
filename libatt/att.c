@@ -192,7 +192,7 @@ att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att
 	pdu[0] = ATT_OP_FIND_INFO_REQ;
 	le16enc(pdu + 1, hstart);
 	le16enc(pdu + 3, hend);
-	r = att_transaction(ss, pdu, sizeof(pdu), rsp, sizeof(rsp));
+	r = att_transaction(ss, pdu, sizeof(pdu), rsp, ATT_PDU_MAX);
 	if (r < 0)
 		return (-1);
 
@@ -224,10 +224,11 @@ att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att
 
 
 ssize_t
-att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *val, size_t nval, void *buf, size_t nbuf)
+att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, const void *val, size_t nval, struct att_range *hinfo, size_t nhinfo)
 {
-	uint8_t pdu[7 + nval];
+	uint8_t pdu[7 + nval], rsp[ATT_PDU_MAX];
 	ssize_t r;
+	size_t ne;
 
 	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || (val == NULL && nval != 0) || type->time_low > 0xFFFF || nval > (ss->mtu - 7)) {
 		errno = EINVAL;
@@ -246,7 +247,7 @@ att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 	if (nval > 0)
 		memcpy(pdu + 7, val, nval);
 
-	r = att_transaction(ss, pdu, sizeof(pdu), buf, nbuf);
+	r = att_transaction(ss, pdu, sizeof(pdu), rsp, ATT_PDU_MAX);
 	if (r < 0)
 		return (-1);
 
@@ -255,26 +256,16 @@ att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 		return (-1);
 	}
 
-
-	return (r);
-}
-
-
-
-ssize_t
-att_read(struct att_session *ss, uint16_t handle, void *buf, size_t len)
-{
-	uint8_t pdu[3];
-
-	if (ss == NULL || handle == 0x0000 || buf == NULL || len == 0) {
-		errno = EINVAL;
-		return (-1);
+	ne = (size_t)(r / 4); /* number of Handle Informations */
+	if (ne > nhinfo)
+		ne = nhinfo;
+	for (size_t i = 0; i < ne; i++) {
+		hinfo[i].start = le16dec(rsp + 4*i);
+		hinfo[i].end = le16dec(rsp + 4*i + 2);
 	}
 
-        pdu[0] = ATT_OP_READ_REQ;
-	le16enc(pdu + 1, handle);
 
-	return(att_transaction(ss, pdu, sizeof(pdu), buf, len));
+	return (r);
 }
 
 ssize_t
@@ -305,6 +296,68 @@ att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const u
 	}
 
 	return(att_transaction(ss, pdu, pdu_len, buf, len));
+}
+
+ssize_t
+att_read(struct att_session *ss, uint16_t handle, void *buf, size_t nbuf)
+{
+	uint8_t pdu[3];
+
+	if (ss == NULL || handle == 0x0000 || buf == NULL || nbuf == 0) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+        pdu[0] = ATT_OP_READ_REQ;
+	le16enc(pdu + 1, handle);
+
+	return(att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
+}
+
+ssize_t
+att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *buf, size_t nbuf)
+{
+	uint8_t pdu[5];
+
+	if (ss == NULL || handle == 0x0000 || offset > ATT_VAL_LEN_MAX || buf == NULL || nbuf == 0) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+        pdu[0] = ATT_OP_READ_BLOB_REQ;
+	le16enc(pdu + 1, handle);
+	le16enc(pdu + 3, offset);
+
+	return(att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
+}
+
+ssize_t
+att_read_multi(struct att_session *ss, const uint16_t *handle, uint16_t nhandle, void *buf, size_t nbuf)
+{
+	uint8_t pdu[3];
+
+	if (ss == NULL || buf == NULL || nbuf == 0 || nhandle < 2) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	const uint16_t max_handles = ss->mtu / 2;
+	if (nhandle > max_handles) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	for (int i = 0; i < nhandle; i++) {
+		if (handle[i] == 0x0000)  {
+			errno = EINVAL;
+			return (-1);
+		}
+	}
+
+        pdu[0] = ATT_OP_READ_MULTI_REQ;
+	//le16enc(pdu + 1, handle);
+
+	return(att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
 }
 
 static ssize_t
@@ -447,6 +500,22 @@ att_send(struct att_session *ss, const uint8_t *pdu,const size_t len)
 	}
 
 	return (0);
+}
+
+static void
+att_uuid_to_wire(uint8_t *buf, const uuid_t *uuid, size_t size)
+{
+	uint8_t be[16];
+
+	assert(size == 2 || size == 16);
+	if (size == 2) {
+		le16enc(buf, uuid->time_low);
+		return;
+	}
+
+	uuid_enc_be(be, uuid);
+	for (int i = 0; i < 16; i++)
+		buf[i] = be[15 - i];
 }
 
 static void

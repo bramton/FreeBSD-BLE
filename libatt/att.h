@@ -25,8 +25,8 @@
 #define ATT_OP_READ_RSP 0xb
 #define ATT_OP_READ_BLOB_REQ 0xc
 #define ATT_OP_READ_BLOB_RSP 0xd
-#define ATT_OP_READ_MULT_REQ 0xe
-#define ATT_OP_READ_MULT_RSP 0xf
+#define ATT_OP_READ_MULTI_REQ 0xe
+#define ATT_OP_READ_MULTI_RSP 0xf
 #define ATT_OP_READ_BY_GROUP_REQ 0x10
 #define ATT_OP_READ_BY_GROUP_RSP 0x11
 #define ATT_OP_WRITE_REQ 0x12
@@ -50,11 +50,10 @@
 #define ATT_OPC_METHOD_MSK 0x3f
 
 #define ATT_MTU_MIN_LE 23 /* Actually specified by GATT */
+#define ATT_VAL_LEN_MAX (512) /* max length of attribute value */
 #define ATT_PDU_MAX (512 + 5)
 #define ATT_TIMO     30 /* Time out for transactions (s) */
 #define ATT_READ_TYPE_REQ_MAX (1 + 2 + 2 + 16) /* Opcode, start, end, 128-bit UUID */
-
-
 
 #define ATT_STATE_TIMO 0x01
 
@@ -64,9 +63,15 @@ struct att_info {
 	uuid_t uuid;
 };
 
-struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type);
+struct att_range {
+	uint16_t start; /* spec: Found Attribute Handle */
+	uint16_t end;   /* spec: Group End Handle */
+};
+
+struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t bdaddr_type);
 void att_close(struct att_session *ss);
-ssize_t att_read(struct att_session *ss, const uint16_t handle, void *buf, const size_t len);
-ssize_t att_read_type(struct att_session *ss, const uint16_t hstart, const uint16_t hend, const uuid_t *type, void *buf, const size_t len);
+ssize_t att_read_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf);
+ssize_t att_read(struct att_session *ss, uint16_t handle, void *buf, size_t nbuf);
+ssize_t att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *buf, size_t nbuf);
 
 #endif /* _ATT_H_ */
