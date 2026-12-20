@@ -1,0 +1,37 @@
+.\" 
+.\" Copyright (c) 2026 Bram Ton
+.\" 
+.\" SPDX-License-Identifier: BSD-2-Clause
+.\" 
+.Dd September 16, 2025
+.Dt ATT 3
+.Os
+.Sh NAME
+.Nd Bluetooth ATT routines
+.Sh LIBRARY
+.Lb libatt
+.Sh SYNOPSIS
+.Ft "struct att_session *"
+.Fn att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const addr_type)
+.Fc
+.Sh DESCRIPTION
+The Attribute Protocol (ATT) facilitates discovering, reading, and writing of attributes.
+An attribute consists of the following properties:
+.Bl
+.It
+Handle
+.It
+Type (UUID)
+.It
+Value
+.It
+Permissions
+.El
+.Sh STANDARDS
+ATT is defined in Part F of the Bluetooth specification.
+.Sh NOTES
+ATT_SIGNED_WRITE_CMD is not implemented.
+.Sh SEE ALSO
+.Xr bluetooth 3
+.Sh AUTHORS
+.An Bram Ton Aq Mt bram@cbbg.nl

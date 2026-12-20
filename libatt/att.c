@@ -328,26 +328,27 @@ att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *bu
 	le16enc(pdu + 1, handle);
 	le16enc(pdu + 3, offset);
 
-	return(att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
+	return (att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
 }
 
 ssize_t
-att_read_multi(struct att_session *ss, const uint16_t *handle, uint16_t nhandle, void *buf, size_t nbuf)
+att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, void *buf, size_t nbuf)
 {
 	uint8_t pdu[3];
+	uint16_t max_handles;
 
-	if (ss == NULL || buf == NULL || nbuf == 0 || nhandle < 2) {
+	if (ss == NULL || handle == NULL || buf == NULL || nbuf == 0 || nhandle < 2) {
 		errno = EINVAL;
 		return (-1);
 	}
 
-	const uint16_t max_handles = ss->mtu / 2;
+	max_handles = (ss->mtu - 1) / 2;
 	if (nhandle > max_handles) {
 		errno = EINVAL;
 		return (-1);
 	}
 
-	for (int i = 0; i < nhandle; i++) {
+	for (size_t i = 0; i < nhandle; i++) {
 		if (handle[i] == 0x0000)  {
 			errno = EINVAL;
 			return (-1);
@@ -355,9 +356,11 @@ att_read_multi(struct att_session *ss, const uint16_t *handle, uint16_t nhandle,
 	}
 
         pdu[0] = ATT_OP_READ_MULTI_REQ;
-	//le16enc(pdu + 1, handle);
+	for (size_t i = 0; i < nhandle; i++) {
+		le16enc(pdu + 1 + i*2, handle[i]);
+	}
 
-	return(att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
+	return (att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
 }
 
 static ssize_t
