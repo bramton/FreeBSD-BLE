@@ -12,7 +12,7 @@
 #include <time.h>
 #include <uuid.h>
 
-#define ATT_OP_ERR 1
+#define ATT_OP_ERROR_RSP 1
 #define ATT_OP_MTU_REQ 2
 #define ATT_OP_MTU_RSP 3
 #define ATT_OP_FIND_INFO_REQ 4
@@ -27,8 +27,8 @@
 #define ATT_OP_READ_BLOB_RSP 0xd
 #define ATT_OP_READ_MULTI_REQ 0xe
 #define ATT_OP_READ_MULTI_RSP 0xf
-#define ATT_OP_READ_BY_GROUP_REQ 0x10
-#define ATT_OP_READ_BY_GROUP_RSP 0x11
+#define ATT_OP_READ_BY_GROUP_TYPE_REQ 0x10
+#define ATT_OP_READ_BY_GROUP_TYPE_RSP 0x11
 #define ATT_OP_WRITE_REQ 0x12
 #define ATT_OP_WRITE_RSP 0x13
 #define ATT_OP_PREP_WRITE_REQ 0x16
@@ -46,6 +46,9 @@
 #define ATT_OP_MULTI_HANDLE_NTF 0x23
 #define ATT_OP_WRITE_CMD 0x52
 #define ATT_OP_WRITE_SGN_CMD 0xd2
+
+#define ATT_ERR_INVALID_HANDLE 0x01
+#define ATT_ERR_READ_NOT_PERMITED 0x02
 
 #define ATT_OPC_METHOD_MSK 0x3f
 
@@ -70,10 +73,14 @@ struct att_range {
 
 struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t bdaddr_type);
 void att_close(struct att_session *ss);
+ssize_t att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att_info *info, size_t ninfo);
 ssize_t att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, const void *val, size_t nval, struct att_range *hinfo, size_t nhinfo);
 ssize_t att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf);
 ssize_t att_read(struct att_session *ss, uint16_t handle, void *buf, size_t nbuf);
 ssize_t att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *buf, size_t nbuf);
 ssize_t att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, void *buf, size_t nbuf);
+
+int att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle);
+const char * att_strerror(uint8_t code);
 
 #endif /* _ATT_H_ */

@@ -269,11 +269,12 @@ att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 }
 
 ssize_t
-att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t len)
+att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf)
 {
 	size_t pdu_len;
 	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
 	uint8_t uuid[16];
+	ssize_t r;
 
 	if (hstart == 0x0000 || (hstart > hend) || type == NULL) {
 			errno = EINVAL;
@@ -295,7 +296,23 @@ att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const u
 		pdu_len = ATT_READ_TYPE_REQ_MAX;
 	}
 
-	return(att_transaction(ss, pdu, pdu_len, buf, len));
+	r =  att_transaction(ss, pdu, pdu_len, buf, nbuf);
+	if (r < 0)
+		return (-1);
+
+	const uint8_t *b = buf;
+	if (b[0] < 2) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	if ((r - 1) % b[0] != 0) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	return (r);
+
 }
 
 ssize_t
@@ -334,7 +351,7 @@ att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *bu
 ssize_t
 att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, void *buf, size_t nbuf)
 {
-	uint8_t pdu[3];
+	uint8_t pdu[ATT_PDU_MAX];
 	uint16_t max_handles;
 
 	if (ss == NULL || handle == NULL || buf == NULL || nbuf == 0 || nhandle < 2) {
@@ -355,12 +372,58 @@ att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, v
 		}
 	}
 
-        pdu[0] = ATT_OP_READ_MULTI_REQ;
+	pdu[0] = ATT_OP_READ_MULTI_REQ;
 	for (size_t i = 0; i < nhandle; i++) {
 		le16enc(pdu + 1 + i*2, handle[i]);
 	}
 
-	return (att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
+	return (att_transaction(ss, pdu, 1 + 2*nhandle, buf, nbuf));
+}
+
+ssize_t
+att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf)
+{
+	size_t pdu_len;
+	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
+	uint8_t uuid[16];
+	ssize_t r;
+
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL) {
+			errno = EINVAL;
+			return (-1);
+	}
+
+	pdu[0] = ATT_OP_READ_BY_GROUP_TYPE_REQ;
+	le16enc(pdu + 1, hstart);
+	le16enc(pdu + 3, hend);
+
+	if (att_uuid_is16(type)) {
+		le16enc(pdu + 5, type->time_low);
+		pdu_len = 1 + 2 + 2 + 2;
+	} else {
+		uuid_enc_be(uuid, type);
+		/* 128-bit UUID, least significant byte first */
+		for (int i = 0; i <  16; i++)
+			pdu[5 + i] = uuid[15 - i];
+		pdu_len = ATT_READ_TYPE_REQ_MAX;
+	}
+
+	r = att_transaction(ss, pdu, pdu_len, buf, nbuf);
+	if (r < 0)
+		return (-1);
+
+	const uint8_t *b = buf;
+	if (b[0] < 4) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	if ((r - 1) % b[0] != 0) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	return (r);
 }
 
 static ssize_t
@@ -414,7 +477,7 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 		}
 
 		/* Error response*/
-		if (ss->rsp[0] == ATT_OP_ERR && n == 5 && ss->rsp[1] == pdu[0]) {
+		if (ss->rsp[0] == ATT_OP_ERROR_RSP && n == 5 && ss->rsp[1] == pdu[0]) {
 			errno = EPROTO;
 			ss->errcode = ss->rsp[4];
 			ss->errhandle = le16dec(ss->rsp + 2);
@@ -536,5 +599,30 @@ att_uuid_from_wire(uuid_t *uuid, const uint8_t *buf, size_t size)
 	for (int i = 0; i < 16; i++)
 		be[i] = buf[15 - i];
 	uuid_dec_be(be, uuid);
+}
+
+int
+att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle)
+{
+	if (ss == NULL) {
+		errno = EINVAL;
+		return (-1);
+	}
+	*err = ss->errcode;
+	*handle = ss->errhandle;
+	return (0);
+}
+
+const char *
+att_strerror(uint8_t code)
+{
+	switch(code) {
+		case ATT_ERR_INVALID_HANDLE:
+			return "Invalid handle";
+		case ATT_ERR_READ_NOT_PERMITED:
+			return "Read not permitted";
+		default:
+			return "Unknown ATT error";
+	}
 }
 
