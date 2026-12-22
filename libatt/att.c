@@ -410,6 +410,33 @@ att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 	return (r);
 }
 
+ssize_t
+att_read_multi_var(struct att_session *ss, uint16_t *handles, size_t nhandles, void *buf, size_t nbuf)
+{
+	uint8_t pdu[ATT_PDU_MAX];
+	uint16_t nhandles_wire;
+
+	if (ss == NULL || handles == NULL || nhandles < 2 || buf == NULL) {
+			errno = EINVAL;
+			return (-1);
+	}
+
+	for (size_t i = 0; i < nhandles; i++) {
+		if (handles[i] == 0x0000) {
+			errno = EINVAL;
+			return (-1);
+		}
+	}
+
+	nhandles_wire = MIN(nhandles, (ss->mtu - 1) / 2); /* possible number of handles in the PDU */
+
+	pdu[0] = ATT_OP_READ_MULTI_VAR_REQ;
+	for (size_t i = 0; i < nhandles_wire; i++)
+		 le16enc(pdu + 1 + i*2, handles[i]);
+
+	return (att_transaction(ss, pdu, 1 + nhandles_wire*2, buf, nbuf));
+}
+
 static ssize_t
 att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void *buf, size_t nbuf)
 {
