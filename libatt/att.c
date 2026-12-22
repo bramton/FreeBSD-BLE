@@ -411,14 +411,14 @@ att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 }
 
 ssize_t
-att_read_multi_var(struct att_session *ss, uint16_t *handles, size_t nhandles, void *buf, size_t nbuf)
+att_read_multi_var(struct att_session *ss, const uint16_t *handles, size_t nhandles, void *buf, size_t nbuf)
 {
 	uint8_t pdu[ATT_PDU_MAX];
-	uint16_t nhandles_wire;
+	ssize_t r;
 
-	if (ss == NULL || handles == NULL || nhandles < 2 || buf == NULL) {
-			errno = EINVAL;
-			return (-1);
+	if (ss == NULL || handles == NULL || nhandles < 2 || nhandles > (size_t)(ss->mtu - 1) / 2 || buf == NULL || nbuf == 0) {
+		errno = EINVAL;
+		return (-1);
 	}
 
 	for (size_t i = 0; i < nhandles; i++) {
@@ -428,13 +428,40 @@ att_read_multi_var(struct att_session *ss, uint16_t *handles, size_t nhandles, v
 		}
 	}
 
-	nhandles_wire = MIN(nhandles, (ss->mtu - 1) / 2); /* possible number of handles in the PDU */
-
 	pdu[0] = ATT_OP_READ_MULTI_VAR_REQ;
-	for (size_t i = 0; i < nhandles_wire; i++)
+	for (size_t i = 0; i < nhandles; i++)
 		 le16enc(pdu + 1 + i*2, handles[i]);
 
-	return (att_transaction(ss, pdu, 1 + nhandles_wire*2, buf, nbuf));
+	r = att_transaction(ss, pdu, 1 + nhandles*2, buf, nbuf);
+	if (r < 0)
+		return (-1);
+
+	/* response should have at least one value length field */
+	if (r < 2) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	return (r);
+}
+
+/* Write functions */
+ssize_t
+att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval)
+{
+	uint8_t pdu[ATT_PDU_MAX];
+
+	if (ss == NULL || handle == 0x000 || (val == NULL && nval != 0)) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	pdu[0] = ATT_OP_READ_REQ;
+	le16enc(pdu + 1, handle);
+	if (nval > 0)
+		memcpy(pdu + 3, val, nval);
+
+	return (att_transaction(ss, pdu, 3 + nval, NULL, 0));
 }
 
 static ssize_t
@@ -479,11 +506,12 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 
 		/* Response has opcode of request + 1 */
 		if ((ss->rsp[0]) == pdu[0] + 1) {
-			if ((size_t)(n-1) > nbuf) {
+			if ((nbuf != 0) && ((size_t)(n-1) > nbuf)) {
 				errno = EMSGSIZE;
 				return (-1);
 			}
-			memcpy(buf, ss->rsp + 1, --n);
+			if (nbuf > 0)
+				memcpy(buf, ss->rsp + 1, --n);
 			return n;
 		}
 
@@ -639,7 +667,7 @@ att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle)
 const char *
 att_strerror(uint8_t code)
 {
-	switch(code) {
+	switch (code) {
 	case ATT_ERR_INVALID_HANDLE:
 		return ("Invalid handle");
 	case ATT_ERR_READ_NOT_PERMITTED:
@@ -666,7 +694,7 @@ att_strerror(uint8_t code)
 		return ("Encryption key size too short");
 	case ATT_ERR_INVALID_ATTRIBUTE_VALUE_LENGTH:
 		return ("Invalid attribute value length");
-	 case ATT_ERR_UNLIKELY_ERROR:
+	case ATT_ERR_UNLIKELY_ERROR:
 		return ("Unlikely error");
 	case ATT_ERR_INSUFFICIENT_ENCRYPTION:
 		return ("Insufficient encryption");

@@ -90,13 +90,18 @@ struct att_range {
 
 struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t bdaddr_type);
 void att_close(struct att_session *ss);
+
 ssize_t att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att_info *info, size_t ninfo);
 ssize_t att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, const void *val, size_t nval, struct att_range *hinfo, size_t nhinfo);
+
 ssize_t att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf);
 ssize_t att_read(struct att_session *ss, uint16_t handle, void *buf, size_t nbuf);
 ssize_t att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *buf, size_t nbuf);
 ssize_t att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, void *buf, size_t nbuf);
 ssize_t att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf);
+ssize_t att_read_multi_var(struct att_session *ss, const uint16_t *handles, size_t nhandles, void *buf, size_t nbuf);
+
+ssize_t att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval);
 
 int att_getmtu(struct att_session *ss);
 int att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle);
