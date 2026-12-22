@@ -40,6 +40,7 @@ struct att_session {
 static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len);
 static int att_send(struct att_session *ss, const uint8_t *pdu, const size_t len);
 static ssize_t att_recv(struct att_session *ss, const struct timespec *tend);
+static void att_uuid_to_wire(uint8_t *buf, const uuid_t *uuid, size_t size);
 static void att_uuid_from_wire(uuid_t *uuid, const uint8_t *buf, size_t size);
 
 /* Bluetooth Base UUID 00000000-0000-1000-8000-00805F9B34FB */
@@ -226,11 +227,12 @@ att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att
 ssize_t
 att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, const void *val, size_t nval, struct att_range *hinfo, size_t nhinfo)
 {
-	uint8_t pdu[7 + nval], rsp[ATT_PDU_MAX];
+	uint8_t pdu[ATT_PDU_MAX], rsp[ATT_PDU_MAX];
+	uint16_t pdu_len;
 	ssize_t r;
 	size_t ne;
 
-	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || (val == NULL && nval != 0) || type->time_low > 0xFFFF || nval > (ss->mtu - 7)) {
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || (val == NULL && nval != 0) || nval > (ss->mtu - 7) || hinfo == NULL || nhinfo == 0) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -247,7 +249,8 @@ att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 	if (nval > 0)
 		memcpy(pdu + 7, val, nval);
 
-	r = att_transaction(ss, pdu, sizeof(pdu), rsp, ATT_PDU_MAX);
+	pdu_len = 7 + nval;
+	r = att_transaction(ss, pdu, pdu_len, rsp, ATT_PDU_MAX);
 	if (r < 0)
 		return (-1);
 
@@ -264,19 +267,18 @@ att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 		hinfo[i].end = le16dec(rsp + 4*i + 2);
 	}
 
-
-	return (r);
+	return (ne);
 }
 
+/* TODO: nearly identical to att_read_by_type_value, create common static helper */
 ssize_t
 att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf)
 {
 	size_t pdu_len;
 	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
-	uint8_t uuid[16];
 	ssize_t r;
 
-	if (hstart == 0x0000 || (hstart > hend) || type == NULL) {
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || buf == NULL) {
 			errno = EINVAL;
 			return (-1);
 	}
@@ -289,10 +291,7 @@ att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const u
 		le16enc(pdu + 5, type->time_low);
 		pdu_len = 1 + 2 + 2 + 2;
 	} else {
-		uuid_enc_be(uuid, type);
-		/* 128-bit UUID, least significant byte first */
-		for (int i = 0; i <  16; i++)
-			pdu[5 + i] = uuid[15 - i];
+		att_uuid_to_wire(pdu + 5, type, 16);
 		pdu_len = ATT_READ_TYPE_REQ_MAX;
 	}
 
@@ -301,18 +300,12 @@ att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const u
 		return (-1);
 
 	const uint8_t *b = buf;
-	if (b[0] < 2) {
-		errno = EBADMSG;
-		return (-1);
-	}
-
-	if ((r - 1) % b[0] != 0) {
+	if (r < 3 || b[0] < 2 || (r - 1) % b[0] != 0) {
 		errno = EBADMSG;
 		return (-1);
 	}
 
 	return (r);
-
 }
 
 ssize_t
@@ -385,10 +378,9 @@ att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 {
 	size_t pdu_len;
 	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
-	uint8_t uuid[16];
 	ssize_t r;
 
-	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL) {
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || buf == NULL) {
 			errno = EINVAL;
 			return (-1);
 	}
@@ -401,10 +393,7 @@ att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 		le16enc(pdu + 5, type->time_low);
 		pdu_len = 1 + 2 + 2 + 2;
 	} else {
-		uuid_enc_be(uuid, type);
-		/* 128-bit UUID, least significant byte first */
-		for (int i = 0; i <  16; i++)
-			pdu[5 + i] = uuid[15 - i];
+		att_uuid_to_wire(pdu + 5, type, 16);
 		pdu_len = ATT_READ_TYPE_REQ_MAX;
 	}
 
@@ -413,12 +402,7 @@ att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 		return (-1);
 
 	const uint8_t *b = buf;
-	if (b[0] < 4) {
-		errno = EBADMSG;
-		return (-1);
-	}
-
-	if ((r - 1) % b[0] != 0) {
+	if (r < 5 || b[0] < 4 || (r - 1) % b[0] != 0) {
 		errno = EBADMSG;
 		return (-1);
 	}
@@ -602,12 +586,24 @@ att_uuid_from_wire(uuid_t *uuid, const uint8_t *buf, size_t size)
 }
 
 int
+att_getmtu(struct att_session *ss)
+{
+	if (ss == NULL) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	return (ss->mtu);
+}
+
+int
 att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle)
 {
 	if (ss == NULL) {
 		errno = EINVAL;
 		return (-1);
 	}
+
 	*err = ss->errcode;
 	*handle = ss->errhandle;
 	return (0);
@@ -617,12 +613,46 @@ const char *
 att_strerror(uint8_t code)
 {
 	switch(code) {
-		case ATT_ERR_INVALID_HANDLE:
-			return "Invalid handle";
-		case ATT_ERR_READ_NOT_PERMITED:
-			return "Read not permitted";
-		default:
-			return "Unknown ATT error";
+	case ATT_ERR_INVALID_HANDLE:
+		return ("Invalid handle");
+	case ATT_ERR_READ_NOT_PERMITTED:
+		return ("Read not permitted");
+	case ATT_ERR_WRITE_NOT_PERMITTED:
+		return ("Write not permitted");
+	case ATT_ERR_INVALID_PDU:
+		return ("Invalid PDU");
+	case ATT_ERR_INSUFFICIENT_AUTHENTICATION:
+		return ("Insufficient authentication");
+	case ATT_ERR_REQUEST_NOT_SUPPORTED:
+		return ("Request not supported");
+	case ATT_ERR_INVALID_OFFSET:
+		return ("Invalid offset");
+	case ATT_ERR_INSUFFICIENT_AUTHORIZATION:
+		return ("Insufficient authorization");
+	case ATT_ERR_PREPARE_QUEUE_FULL:
+		return ("Prepare queue full");
+	case ATT_ERR_ATTRIBUTE_NOT_FOUND:
+		return ("Attribute not found");
+	case ATT_ERR_ATTRIBUTE_NOT_LONG:
+		return ("Attribute not long");
+	case ATT_ERR_ENC_KEY_SIZE_TOO_SHORT:
+		return ("Encryption key size too short");
+	case ATT_ERR_INVALID_ATTRIBUTE_VALUE_LENGTH:
+		return ("Invalid attribute value length");
+	 case ATT_ERR_UNLIKELY_ERROR:
+		return ("Unlikely error");
+	case ATT_ERR_INSUFFICIENT_ENCRYPTION:
+		return ("Insufficient encryption");
+	case ATT_ERR_UNSUPPORTED_GROUP_TYPE:
+		return ("Unsupported group type");
+	case ATT_ERR_INSUFFICIENT_RESOURCES:
+		return ("Insufficient resources");
+	case ATT_ERR_DATABASE_OUT_OF_SYNC:
+		return ("Database out of sync");
+	case ATT_ERR_VALUE_NOT_ALLOWED:
+		return ("Value not allowed");
+	default:
+		return ("Unknown ATT error");
 	}
 }
 

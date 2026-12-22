@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2015 Takanori Watanabe
+ * Copyright (c) 2026 Bram Ton
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
@@ -48,7 +48,24 @@
 #define ATT_OP_WRITE_SGN_CMD 0xd2
 
 #define ATT_ERR_INVALID_HANDLE 0x01
-#define ATT_ERR_READ_NOT_PERMITED 0x02
+#define ATT_ERR_READ_NOT_PERMITTED 0x02
+#define ATT_ERR_WRITE_NOT_PERMITTED 0x03
+#define ATT_ERR_INVALID_PDU 0x04
+#define ATT_ERR_INSUFFICIENT_AUTHENTICATION 0x05
+#define ATT_ERR_REQUEST_NOT_SUPPORTED 0x06
+#define ATT_ERR_INVALID_OFFSET 0x07
+#define ATT_ERR_INSUFFICIENT_AUTHORIZATION 0x08
+#define ATT_ERR_PREPARE_QUEUE_FULL 0x09
+#define ATT_ERR_ATTRIBUTE_NOT_FOUND 0x0a
+#define ATT_ERR_ATTRIBUTE_NOT_LONG 0x0b
+#define ATT_ERR_ENC_KEY_SIZE_TOO_SHORT 0x0c
+#define ATT_ERR_INVALID_ATTRIBUTE_VALUE_LENGTH 0x0d
+#define ATT_ERR_UNLIKELY_ERROR 0x0e
+#define ATT_ERR_INSUFFICIENT_ENCRYPTION 0x0f
+#define ATT_ERR_UNSUPPORTED_GROUP_TYPE 0x10
+#define ATT_ERR_INSUFFICIENT_RESOURCES 0x11
+#define ATT_ERR_DATABASE_OUT_OF_SYNC 0x12
+#define ATT_ERR_VALUE_NOT_ALLOWED 0x13
 
 #define ATT_OPC_METHOD_MSK 0x3f
 
@@ -79,7 +96,9 @@ ssize_t att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend,
 ssize_t att_read(struct att_session *ss, uint16_t handle, void *buf, size_t nbuf);
 ssize_t att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *buf, size_t nbuf);
 ssize_t att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, void *buf, size_t nbuf);
+ssize_t att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf);
 
+int att_getmtu(struct att_session *ss);
 int att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle);
 const char * att_strerror(uint8_t code);
 
