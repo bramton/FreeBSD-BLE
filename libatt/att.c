@@ -61,11 +61,10 @@ att_uuid_is16(const uuid_t *u)
 	if (u->time_low > 0xffff || u->time_mid != 0 ||
 			u->time_hi_and_version != 0x1000 ||
 			memcmp(&u->clock_seq_hi_and_reserved, &BT_BASE_UUID.clock_seq_hi_and_reserved, 8)) {
-			return (false);
-			} else {
-			return (true);
-			}
-
+		return (false);
+	} else {
+		return (true);
+	}
 }
 
 static int
@@ -232,8 +231,13 @@ att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 	ssize_t r;
 	size_t ne;
 
-	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || (val == NULL && nval != 0) || nval > (ss->mtu - 7) || hinfo == NULL || nhinfo == 0) {
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || (val == NULL && nval != 0) || hinfo == NULL || nhinfo == 0) {
 		errno = EINVAL;
+		return (-1);
+	}
+
+	if (nval > (ss->mtu - 7)) {
+		errno = EMSGSIZE;
 		return (-1);
 	}
 
@@ -354,7 +358,7 @@ att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, v
 
 	max_handles = (ss->mtu - 1) / 2;
 	if (nhandle > max_handles) {
-		errno = EINVAL;
+		errno = EMSGSIZE;
 		return (-1);
 	}
 
@@ -416,8 +420,13 @@ att_read_multi_var(struct att_session *ss, const uint16_t *handles, size_t nhand
 	uint8_t pdu[ATT_PDU_MAX];
 	ssize_t r;
 
-	if (ss == NULL || handles == NULL || nhandles < 2 || nhandles > (size_t)(ss->mtu - 1) / 2 || buf == NULL || nbuf == 0) {
+	if (ss == NULL || handles == NULL || nhandles < 2 || buf == NULL || nbuf == 0) {
 		errno = EINVAL;
+		return (-1);
+	}
+
+	if (nhandles > (size_t)(ss->mtu - 1) / 2) {
+		errno = EMSGSIZE;
 		return (-1);
 	}
 
@@ -446,8 +455,33 @@ att_read_multi_var(struct att_session *ss, const uint16_t *handles, size_t nhand
 }
 
 /* Write functions */
-ssize_t
+int
 att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval)
+{
+	uint8_t pdu[ATT_PDU_MAX];
+	ssize_t r;
+
+	if (ss == NULL || handle == 0x000 || (val == NULL && nval != 0)) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	if (nval > (size_t)ss->mtu - 3) {
+		errno = EMSGSIZE;
+		return (-1);
+	}
+
+	pdu[0] = ATT_OP_WRITE_REQ;
+	le16enc(pdu + 1, handle);
+	if (nval > 0)
+		memcpy(pdu + 3, val, nval);
+
+	r = att_transaction(ss, pdu, 3 + nval, NULL, 0);
+	return (r < 0 ? -1 : 0);
+}
+
+int
+att_write_cmd(struct att_session *ss, uint16_t handle, const void *val, size_t nval)
 {
 	uint8_t pdu[ATT_PDU_MAX];
 
@@ -456,12 +490,17 @@ att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval)
 		return (-1);
 	}
 
-	pdu[0] = ATT_OP_READ_REQ;
+	if (nval > (size_t)ss->mtu - 3) {
+		errno = EMSGSIZE;
+		return (-1);
+	}
+
+	pdu[0] = ATT_OP_WRITE_CMD;
 	le16enc(pdu + 1, handle);
 	if (nval > 0)
 		memcpy(pdu + 3, val, nval);
 
-	return (att_transaction(ss, pdu, 3 + nval, NULL, 0));
+	return (att_send(ss, pdu, 3 + nval));
 }
 
 static ssize_t
@@ -506,13 +545,15 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 
 		/* Response has opcode of request + 1 */
 		if ((ss->rsp[0]) == pdu[0] + 1) {
-			if ((nbuf != 0) && ((size_t)(n-1) > nbuf)) {
+			size_t plen = (size_t)n - 1;
+
+			if (plen > nbuf) {
 				errno = EMSGSIZE;
 				return (-1);
 			}
-			if (nbuf > 0)
-				memcpy(buf, ss->rsp + 1, --n);
-			return n;
+			if (plen > 0)
+				memcpy(buf, ss->rsp + 1, plen);
+			return ((ssize_t)plen);
 		}
 
 		/* Error response*/
