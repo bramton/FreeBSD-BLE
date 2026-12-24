@@ -31,8 +31,8 @@
 #define ATT_OP_READ_BY_GROUP_TYPE_RSP 0x11
 #define ATT_OP_WRITE_REQ 0x12
 #define ATT_OP_WRITE_RSP 0x13
-#define ATT_OP_PREP_WRITE_REQ 0x16
-#define ATT_OP_PREP_WRITE_RSP 0x17
+#define ATT_OP_PREPARE_WRITE_REQ 0x16
+#define ATT_OP_PREPARE_WRITE_RSP 0x17
 #define ATT_OP_EXE_WRITE_REQ 0x18
 #define ATT_OP_EXE_WRITE_RSP 0x19
 
@@ -101,6 +101,7 @@ ssize_t att_read_multi_var(struct att_session *ss, const uint16_t *handles, size
 
 int att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval);
 int att_write_cmd(struct att_session *ss, uint16_t handle, const void *val, size_t nval);
+ssize_t att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset, const void *val, size_t nval);
 
 int att_getmtu(struct att_session *ss);
 int att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle);

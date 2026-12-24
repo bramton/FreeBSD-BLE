@@ -94,9 +94,8 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 
 	if ((ss = calloc(1, sizeof(*ss))) == NULL)
 		return (NULL);
+	/* at this stage, ss->fatal == 0 and ss->busy == false; */
 	ss->so = -1; /* prevent closing descriptor 0 if socket() fails */
-	ss->fatal = 0;
-	ss->busy = false;
 
 	ss->so = socket(PF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTO_L2CAP);
 	if (ss->so < 0) {
@@ -185,7 +184,6 @@ att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att
 	uint8_t pdu[5], rsp[ATT_PDU_MAX];
 	ssize_t r;
 	size_t esize, ne;
-
 
 	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || info == NULL || ninfo == 0) {
 			errno = EINVAL;
@@ -506,12 +504,46 @@ att_write_cmd(struct att_session *ss, uint16_t handle, const void *val, size_t n
 	return (att_send(ss, pdu, 3 + nval));
 }
 
+ssize_t
+att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset, const void *val, size_t nval)
+{
+	uint8_t pdu[ATT_PDU_MAX], rsp[ATT_PDU_MAX - 1];
+	ssize_t r;
+
+	if (ss == NULL || handle == 0x0000 || (val == NULL && nval != 0)) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	if (nval > (size_t)ss->mtu - 5) {
+		errno = EMSGSIZE;
+		return (-1);
+	}
+
+	pdu[0] = ATT_OP_PREPARE_WRITE_REQ;
+	le16enc(pdu + 1, handle);
+	le16enc(pdu + 3, offset);
+	if (nval > 0)
+		memcpy(pdu + 5, val, nval);
+
+	r = att_transaction(ss, pdu, 5 + nval, rsp, ATT_PDU_MAX - 1);
+	if (r < 0)
+		return (-1);
+	if (memcmp(pdu + 1, rsp, 4 + nval) != 0) {
+		errno = EBADMSG;
+		return (-1);
+	}
+	return (r);
+}
+
 static ssize_t
 att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void *buf, size_t nbuf)
 {
 	struct timespec tend;
 	ssize_t n;
 	uint8_t opc;
+	
+	assert(ss != NULL);
 
 	if (ss->busy) {
 		errno = EBUSY;
@@ -618,6 +650,7 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 		if (n < 0) {
 		       	if (errno == EINTR || errno == EAGAIN)
 				continue; /* Recompute remaining time */
+			ss->fatal = errno;
 			return (-1);
 		}
 		if (n == 0) {
@@ -635,9 +668,10 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 }
 
 static int
-att_send(struct att_session *ss, const uint8_t *pdu,const size_t len)
+att_send(struct att_session *ss, const uint8_t *pdu, const size_t len)
 {
 	ssize_t n;
+
 	assert(ss != NULL && pdu != NULL);
 
 	if (ss->fatal != 0) {
@@ -651,12 +685,15 @@ att_send(struct att_session *ss, const uint8_t *pdu,const size_t len)
 	}
 
 	while((n = write(ss->so, pdu, len)) < 0) {
-		if (errno != EINTR)
+		if (errno != EINTR) {
+			ss->fatal = errno;
 			return (-1);
+		}
 	}
 
 	if ((size_t)n != len) {
 		errno = EIO;
+		ss->fatal = errno;
 		return (-1);
 	}
 
