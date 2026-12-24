@@ -171,12 +171,26 @@ att_close(struct att_session *ss)
 
 }
 
-//int
-//att_exchange_mtu(struct att_session *ss)
-//{
-//	return (0);
-//
-//}
+int16_t
+att_exchange_mtu(struct att_session *ss, uint16_t mtu)
+{
+	uint8_t pdu[3], rsp[2];
+	ssize_t r;
+
+	if (ss == NULL || mtu < ATT_MTU_MIN_LE || mtu > ATT_PDU_MAX) {
+			errno = EINVAL;
+			return (-1);
+	}
+
+	pdu[0] = ATT_OP_EXCHANGE_MTU_REQ;
+	le16enc(pdu + 1, mtu);
+
+	r = att_transaction(ss, pdu, 3, rsp, 2);
+	if (r < 0)
+		return (-1);
+
+	return (le16dec(rsp));
+}
 
 ssize_t
 att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att_info *info, size_t ninfo)
@@ -504,13 +518,17 @@ att_write_cmd(struct att_session *ss, uint16_t handle, const void *val, size_t n
 	return (att_send(ss, pdu, 3 + nval));
 }
 
-ssize_t
+int
 att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset, const void *val, size_t nval)
 {
 	uint8_t pdu[ATT_PDU_MAX], rsp[ATT_PDU_MAX - 1];
 	ssize_t r;
 
 	if (ss == NULL || handle == 0x0000 || (val == NULL && nval != 0)) {
+		errno = EINVAL;
+		return (-1);
+	}
+	if (offset > ATT_VAL_LEN_MAX || nval > ATT_VAL_LEN_MAX - offset) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -529,11 +547,31 @@ att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset, cons
 	r = att_transaction(ss, pdu, 5 + nval, rsp, ATT_PDU_MAX - 1);
 	if (r < 0)
 		return (-1);
-	if (memcmp(pdu + 1, rsp, 4 + nval) != 0) {
+	if ((size_t)r != 4 + nval || memcmp(pdu + 1, rsp, 4 + nval) != 0) {
 		errno = EBADMSG;
 		return (-1);
 	}
-	return (r);
+	return (0);
+}
+
+int
+att_execute_write(struct att_session *ss, bool commit)
+{
+	uint8_t pdu[2], rsp[1];
+	ssize_t r;
+
+	if (ss == NULL) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	pdu[0] = ATT_OP_EXECUTE_WRITE_REQ;
+	pdu[1] = commit ? 0x01 : 0x00;
+
+	r = att_transaction(ss, pdu, 2, rsp, 1);
+	if (r < 0)
+		return (-1);
+	return (0);
 }
 
 static ssize_t
@@ -557,7 +595,6 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 	}
 
 	opc = pdu[0];
-
 	/* Only plain requests: even opcode, no command/signature flags */
 	if (((opc & 1) != 0) || ((opc & ~ATT_OPC_METHOD_MSK) != 0) || (opc == ATT_OP_HANDLE_CFM)) {
 		errno = EINVAL;
@@ -580,7 +617,7 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 		}
 
 		/* Response has opcode of request + 1 */
-		if ((ss->rsp[0]) == pdu[0] + 1) {
+		if ((ss->rsp[0]) == opc + 1) {
 			size_t plen = (size_t)n - 1;
 
 			if (plen > nbuf) {

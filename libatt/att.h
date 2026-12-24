@@ -13,8 +13,8 @@
 #include <uuid.h>
 
 #define ATT_OP_ERROR_RSP 1
-#define ATT_OP_MTU_REQ 2
-#define ATT_OP_MTU_RSP 3
+#define ATT_OP_EXCHANGE_MTU_REQ 2
+#define ATT_OP_EXCHANGE_MTU_RSP 3
 #define ATT_OP_FIND_INFO_REQ 4
 #define ATT_OP_FIND_INFO_RSP 5
 #define ATT_OP_FIND_BY_TYPE_VALUE_REQ 6
@@ -33,8 +33,8 @@
 #define ATT_OP_WRITE_RSP 0x13
 #define ATT_OP_PREPARE_WRITE_REQ 0x16
 #define ATT_OP_PREPARE_WRITE_RSP 0x17
-#define ATT_OP_EXE_WRITE_REQ 0x18
-#define ATT_OP_EXE_WRITE_RSP 0x19
+#define ATT_OP_EXECUTE_WRITE_REQ 0x18
+#define ATT_OP_EXECUTE_WRITE_RSP 0x19
 
 #define ATT_OP_HANDLE_NTF 0x1b
 #define ATT_OP_HANDLE_IND 0x1d
@@ -101,7 +101,8 @@ ssize_t att_read_multi_var(struct att_session *ss, const uint16_t *handles, size
 
 int att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval);
 int att_write_cmd(struct att_session *ss, uint16_t handle, const void *val, size_t nval);
-ssize_t att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset, const void *val, size_t nval);
+int att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset, const void *val, size_t nval);
+int att_execute_write(struct att_session *ss, bool commit);
 
 int att_getmtu(struct att_session *ss);
 int att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle);
