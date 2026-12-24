@@ -75,8 +75,6 @@
 #define ATT_TIMO     30 /* Time out for transactions (s) */
 #define ATT_READ_TYPE_REQ_MAX (1 + 2 + 2 + 16) /* Opcode, start, end, 128-bit UUID */
 
-#define ATT_STATE_TIMO 0x01
-
 struct att_session;
 struct att_info {
 	uint16_t handle;

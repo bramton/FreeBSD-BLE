@@ -30,11 +30,12 @@
 
 struct att_session {
 	int so; /* Socket L2CAP */
+	int fatal; /* errno that killed the session */
 	uint8_t errcode;
 	uint16_t errhandle;
-	uint8_t state;
 	uint16_t mtu;
 	uint8_t *rsp;
+	bool busy;
 };
 
 static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len);
@@ -94,6 +95,8 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	if ((ss = calloc(1, sizeof(*ss))) == NULL)
 		return (NULL);
 	ss->so = -1; /* prevent closing descriptor 0 if socket() fails */
+	ss->fatal = 0;
+	ss->busy = false;
 
 	ss->so = socket(PF_BLUETOOTH, SOCK_SEQPACKET, BLUETOOTH_PROTO_L2CAP);
 	if (ss->so < 0) {
@@ -461,7 +464,7 @@ att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval)
 	uint8_t pdu[ATT_PDU_MAX];
 	ssize_t r;
 
-	if (ss == NULL || handle == 0x000 || (val == NULL && nval != 0)) {
+	if (ss == NULL || handle == 0x0000 || (val == NULL && nval != 0)) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -485,7 +488,7 @@ att_write_cmd(struct att_session *ss, uint16_t handle, const void *val, size_t n
 {
 	uint8_t pdu[ATT_PDU_MAX];
 
-	if (ss == NULL || handle == 0x000 || (val == NULL && nval != 0)) {
+	if (ss == NULL || handle == 0x0000 || (val == NULL && nval != 0)) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -510,14 +513,15 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 	ssize_t n;
 	uint8_t opc;
 
-	if (ss->state == ATT_STATE_TIMO) {
-		errno = ETIMEDOUT;
+	if (ss->busy) {
+		errno = EBUSY;
 		return (-1);
 	}
+	ss->busy = true;
 
 	if (pdulen == 0 || pdulen > ss->mtu) {
 		errno = EINVAL;
-		return (-1);
+		goto fail;
 	}
 
 	opc = pdu[0];
@@ -525,22 +529,22 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 	/* Only plain requests: even opcode, no command/signature flags */
 	if (((opc & 1) != 0) || ((opc & ~ATT_OPC_METHOD_MSK) != 0) || (opc == ATT_OP_HANDLE_CFM)) {
 		errno = EINVAL;
-		return (-1);
+		goto fail;
 	}
 
 	if (clock_gettime(CLOCK_MONOTONIC, &tend) == -1)
-		return (-1);
+		goto fail;
 	tend.tv_sec += ATT_TIMO;
 
 	if (att_send(ss, pdu, pdulen) < 0)
-		return (-1);
+		goto fail;
 
 	for (;;) {
 		n = att_recv(ss, &tend);
 		if (n == -1) {
 			if (errno == ETIMEDOUT)
-				ss->state = ATT_STATE_TIMO;
-			return (-1);
+				ss->fatal = errno;
+			goto fail;
 		}
 
 		/* Response has opcode of request + 1 */
@@ -549,10 +553,11 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 
 			if (plen > nbuf) {
 				errno = EMSGSIZE;
-				return (-1);
+				goto fail;
 			}
 			if (plen > 0)
 				memcpy(buf, ss->rsp + 1, plen);
+			ss->busy = false;
 			return ((ssize_t)plen);
 		}
 
@@ -561,13 +566,16 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 			errno = EPROTO;
 			ss->errcode = ss->rsp[4];
 			ss->errhandle = le16dec(ss->rsp + 2);
-			return (-1);
+			goto fail;
 		}
 
 		/* Notification */
 		if (ss->rsp[0] == ATT_OP_HANDLE_NTF)
 		       att_notify(ss->rsp + 1);	
 	}
+fail:
+	ss->busy = false;
+	return (-1);
 }
 
 /*
@@ -614,6 +622,7 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 		}
 		if (n == 0) {
 			errno = ECONNRESET;
+			ss->fatal = errno;
 			return (-1);
 		}
 		if (n > ss->mtu) {
@@ -629,6 +638,12 @@ static int
 att_send(struct att_session *ss, const uint8_t *pdu,const size_t len)
 {
 	ssize_t n;
+	assert(ss != NULL && pdu != NULL);
+
+	if (ss->fatal != 0) {
+		errno = ss->fatal;
+		return (-1);
+	}
 
 	if (len == 0 || len > ss->mtu) {
 		errno = EINVAL;
