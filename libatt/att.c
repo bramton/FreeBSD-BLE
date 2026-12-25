@@ -23,9 +23,6 @@
 #include <unistd.h>
 #include <uuid.h>
 
-#define L2CAP_SOCKET_CHECKED
-#include <bluetooth.h>
-
 #include "att.h"
 
 #define NG_L2CAP_PSM_ATT 0x001F /* Should add to ng_l2cap.h */
@@ -133,7 +130,6 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	/* Determine current MTU */
 	if (bdaddr_type != BDADDR_BREDR) {
 		ss->mtu = ATT_MTU_MIN_LE;
-		ss->mtu_done = true;
 	} else {
 		socklen_t len = sizeof(ss->mtu);
 		if (getsockopt(ss->so, SOL_L2CAP, SO_L2CAP_IMTU, &ss->mtu, &len) == -1) {
@@ -145,6 +141,7 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 			goto fail;
 		}
 		ss->mtu = MIN(ss->mtu, ATT_PDU_MAX);
+		ss->mtu_done = true;
 	}
 
 	/* Allocate 1 extra, to detect oversized messages */
