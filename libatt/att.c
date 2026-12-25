@@ -10,6 +10,8 @@
 #include <sys/time.h>
 
 #include <assert.h>
+#define L2CAP_SOCKET_CHECKED
+#include <bluetooth.h>
 #include <endian.h>
 #include <errno.h>
 #include <poll.h>
@@ -34,6 +36,7 @@ struct att_session {
 	uint8_t errcode;
 	uint16_t errhandle;
 	uint16_t mtu;
+	bool mtu_done; /* mtu exchange already done */
 	uint8_t *rsp;
 	bool busy;
 };
@@ -130,6 +133,7 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 	/* Determine current MTU */
 	if (bdaddr_type != BDADDR_BREDR) {
 		ss->mtu = ATT_MTU_MIN_LE;
+		ss->mtu_done = true;
 	} else {
 		socklen_t len = sizeof(ss->mtu);
 		if (getsockopt(ss->so, SOL_L2CAP, SO_L2CAP_IMTU, &ss->mtu, &len) == -1) {
@@ -171,15 +175,21 @@ att_close(struct att_session *ss)
 
 }
 
-int16_t
+int
 att_exchange_mtu(struct att_session *ss, uint16_t mtu)
 {
 	uint8_t pdu[3], rsp[2];
+	uint16_t rmtu;
 	ssize_t r;
 
 	if (ss == NULL || mtu < ATT_MTU_MIN_LE || mtu > ATT_PDU_MAX) {
-			errno = EINVAL;
-			return (-1);
+		errno = EINVAL;
+		return (-1);
+	}
+
+	if (ss->mtu_done) {
+		errno = EALREADY;
+		return (-1);
 	}
 
 	pdu[0] = ATT_OP_EXCHANGE_MTU_REQ;
@@ -189,7 +199,16 @@ att_exchange_mtu(struct att_session *ss, uint16_t mtu)
 	if (r < 0)
 		return (-1);
 
-	return (le16dec(rsp));
+	rmtu = le16dec(rsp);
+	if (r != 2 || rmtu < ATT_MTU_MIN_LE) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	ss->mtu = MIN(mtu, rmtu);
+	ss->mtu_done = true;
+
+	return (rmtu);
 }
 
 ssize_t
@@ -557,7 +576,7 @@ att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset, cons
 int
 att_execute_write(struct att_session *ss, bool commit)
 {
-	uint8_t pdu[2], rsp[1];
+	uint8_t pdu[2];
 	ssize_t r;
 
 	if (ss == NULL) {
@@ -568,7 +587,7 @@ att_execute_write(struct att_session *ss, bool commit)
 	pdu[0] = ATT_OP_EXECUTE_WRITE_REQ;
 	pdu[1] = commit ? 0x01 : 0x00;
 
-	r = att_transaction(ss, pdu, 2, rsp, 1);
+	r = att_transaction(ss, pdu, 2, NULL, 0);
 	if (r < 0)
 		return (-1);
 	return (0);

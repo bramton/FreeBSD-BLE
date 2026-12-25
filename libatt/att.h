@@ -10,6 +10,7 @@
 
 #include <bluetooth.h>
 #include <time.h>
+#include <stdbool.h>
 #include <uuid.h>
 
 #define ATT_OP_ERROR_RSP 1
@@ -89,6 +90,7 @@ struct att_range {
 struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t bdaddr_type);
 void att_close(struct att_session *ss);
 
+int att_exchange_mtu(struct att_session *ss, uint16_t mtu);
 ssize_t att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att_info *info, size_t ninfo);
 ssize_t att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, const void *val, size_t nval, struct att_range *hinfo, size_t nhinfo);
 
