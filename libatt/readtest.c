@@ -142,10 +142,14 @@ static void
 uuid_str(const uuid_t *u, char *buf, size_t len)
 {
 	char *s = NULL;
+	uint32_t status;
 
-	if (uuid_is16(u))
+	if (uuid_is16(u)) {
 		snprintf(buf, len, "0x%04x", u->time_low);
-	else if (uuid_to_string(u, &s) == 0) {
+		return;
+	}
+	uuid_to_string(u, &s, &status);
+	if (status == uuid_s_ok && s != NULL) {
 		snprintf(buf, len, "%s", s);
 		free(s);
 	} else
@@ -267,8 +271,11 @@ find_services_find_info(struct att_session *ss, struct service *svc,
 static bool
 service_equal(const struct service *a, const struct service *b)
 {
+	uint32_t status;
+
 	return (a->handle == b->handle && a->end == b->end &&
-	    uuid_compare(&a->uuid, &b->uuid) == 0);
+	    uuid_compare(&a->uuid, &b->uuid, &status) == 0 &&
+	    status == uuid_s_ok);
 }
 
 static void
