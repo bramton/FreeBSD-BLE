@@ -38,8 +38,9 @@ struct att_session {
 	bool busy;
 };
 
-static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, const size_t pdulen, void *buf, const size_t len);
-static int att_send(struct att_session *ss, const uint8_t *pdu, const size_t len);
+static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void *buf, size_t len);
+static ssize_t att_read_attr_list(struct att_session *ss, uint8_t opc, uint16_t hstart, uint16_t hend, const uuid_t *type, uint8_t *buf, size_t len);
+static int att_send(struct att_session *ss, const uint8_t *pdu, size_t len);
 static ssize_t att_recv(struct att_session *ss, const struct timespec *tend);
 static void att_uuid_to_wire(uint8_t *buf, const uuid_t *uuid, size_t size);
 static void att_uuid_from_wire(uuid_t *uuid, const uint8_t *buf, size_t size);
@@ -305,42 +306,10 @@ att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 	return (ne);
 }
 
-/* TODO: nearly identical to att_read_by_type_value, create common static helper */
 ssize_t
-att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf)
+att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, uint8_t *buf, size_t nbuf)
 {
-	size_t pdu_len;
-	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
-	ssize_t r;
-
-	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || buf == NULL) {
-			errno = EINVAL;
-			return (-1);
-	}
-
-	pdu[0] = ATT_OP_READ_BY_TYPE_REQ;
-	le16enc(pdu + 1, hstart);
-	le16enc(pdu + 3, hend);
-
-	if (att_uuid_is16(type)) {
-		le16enc(pdu + 5, type->time_low);
-		pdu_len = 1 + 2 + 2 + 2;
-	} else {
-		att_uuid_to_wire(pdu + 5, type, 16);
-		pdu_len = ATT_READ_TYPE_REQ_MAX;
-	}
-
-	r =  att_transaction(ss, pdu, pdu_len, buf, nbuf);
-	if (r < 0)
-		return (-1);
-
-	const uint8_t *b = buf;
-	if (r < 3 || b[0] < 2 || (r - 1) % b[0] != 0) {
-		errno = EBADMSG;
-		return (-1);
-	}
-
-	return (r);
+	return (att_read_attr_list(ss, ATT_OP_READ_BY_TYPE_REQ, hstart, hend, type, buf, nbuf));
 }
 
 ssize_t
@@ -409,40 +378,9 @@ att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, v
 }
 
 ssize_t
-att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, void *buf, size_t nbuf)
+att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, uint8_t *buf, size_t nbuf)
 {
-	size_t pdu_len;
-	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
-	ssize_t r;
-
-	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || buf == NULL) {
-			errno = EINVAL;
-			return (-1);
-	}
-
-	pdu[0] = ATT_OP_READ_BY_GROUP_TYPE_REQ;
-	le16enc(pdu + 1, hstart);
-	le16enc(pdu + 3, hend);
-
-	if (att_uuid_is16(type)) {
-		le16enc(pdu + 5, type->time_low);
-		pdu_len = 1 + 2 + 2 + 2;
-	} else {
-		att_uuid_to_wire(pdu + 5, type, 16);
-		pdu_len = ATT_READ_TYPE_REQ_MAX;
-	}
-
-	r = att_transaction(ss, pdu, pdu_len, buf, nbuf);
-	if (r < 0)
-		return (-1);
-
-	const uint8_t *b = buf;
-	if (r < 5 || b[0] < 4 || (r - 1) % b[0] != 0) {
-		errno = EBADMSG;
-		return (-1);
-	}
-
-	return (r);
+	return (att_read_attr_list(ss, ATT_OP_READ_BY_GROUP_TYPE_REQ, hstart, hend, type, buf, nbuf));
 }
 
 ssize_t
@@ -663,6 +601,47 @@ fail:
 	return (-1);
 }
 
+/* Helper used by att_read_by_type() and att_read_by_group_type(). It returns the raw pdu with opcode, which makes it easy to use the iterator  */
+ssize_t
+att_read_attr_list(struct att_session *ss, uint8_t opc, uint16_t hstart, uint16_t hend, const uuid_t *type, uint8_t *buf, size_t nbuf)
+{
+	assert(opc == ATT_OP_READ_BY_TYPE_REQ || opc == ATT_OP_READ_BY_GROUP_TYPE_REQ);
+
+	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
+       	size_t pdu_len, hsize;
+       	ssize_t r;
+
+	hsize = (opc == ATT_OP_READ_BY_GROUP_TYPE_REQ) ? 4 : 2;
+	if (ss == NULL || hstart == 0x0000 || hstart > hend || type == NULL || buf == NULL || nbuf < 2 + hsize) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	pdu[0] = opc;
+	le16enc(pdu + 1, hstart);
+	le16enc(pdu + 3, hend);
+	
+	if (att_uuid_is16(type)) {
+		le16enc(pdu + 5, type->time_low);
+		pdu_len = 1 + 2 + 2 + 2;
+	} else {
+		att_uuid_to_wire(pdu + 5, type, 16);
+		pdu_len = ATT_READ_TYPE_REQ_MAX;
+	}
+
+	r = att_transaction(ss, pdu, pdu_len, buf + 1, nbuf - 1);
+       	if (r < 0)
+		return (-1);
+
+	buf[0] = opc + 1; /* the response opcode */
+	if ((size_t)r < 1 + hsize || buf[1] < hsize || (r - 1) % buf[1] != 0) {
+	       	errno = EBADMSG;
+	       	return (-1);
+       	}
+	
+	return (r + 1); /* return full pdu with response opcode */
+}
+
 /*
  * Receive one PDU. Pass tend NULL to poll once 
  */
@@ -795,6 +774,55 @@ att_getmtu(struct att_session *ss)
 	}
 
 	return (ss->mtu);
+}
+
+ssize_t
+att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu)
+{
+	assert(pdu[0] == ATT_OP_READ_BY_TYPE_RSP || pdu[0] == ATT_OP_READ_BY_GROUP_TYPE_RSP);
+
+	size_t hsize, esize;
+	const uint8_t *b = pdu;
+
+	if (it == NULL || pdu == NULL || npdu < 4) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	if (pdu[0] != ATT_OP_READ_BY_TYPE_RSP || pdu[0] != ATT_OP_READ_BY_GROUP_TYPE_RSP) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	hsize = (pdu[0] == ATT_OP_READ_BY_TYPE_RSP) ? 2 : 4;
+	esize = pdu[1];
+
+	if (esize < hsize || npdu < (2 + hsize) || (npdu - 2) % esize != 0) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	it->p = b + 2;
+	it->left = (npdu - 2) / esize;
+	it->hsize = hsize;
+	it->esize = esize;
+	return (it->left);
+}
+
+size_t
+att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e)
+{
+	if (it->left == 0)
+		return (it->left);
+
+	e->start = le16dec(it->p);
+	e->end = (it->hsize == 4) ? le16dec(it->p + 2) : e->start;
+	e->value = it->p + it->hsize;
+	e->len = it->esize - it->hsize;
+
+	it->p += it->esize;
+	it->left -= 1;
+	return (it->left);
 }
 
 int
