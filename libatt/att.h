@@ -121,8 +121,8 @@ int att_execute_write(struct att_session *ss, bool commit);
 
 int att_getmtu(struct att_session *ss);
 int att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle);
-ssize_t att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t nbuf);
-size_t att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e);
+ssize_t att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu);
+bool att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e);
 const char * att_strerror(uint8_t code);
 
 #endif /* _ATT_H_ */

@@ -779,8 +779,6 @@ att_getmtu(struct att_session *ss)
 ssize_t
 att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu)
 {
-	assert(pdu[0] == ATT_OP_READ_BY_TYPE_RSP || pdu[0] == ATT_OP_READ_BY_GROUP_TYPE_RSP);
-
 	size_t hsize, esize;
 	const uint8_t *b = pdu;
 
@@ -789,7 +787,9 @@ att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu)
 		return (-1);
 	}
 
-	if (pdu[0] != ATT_OP_READ_BY_TYPE_RSP || pdu[0] != ATT_OP_READ_BY_GROUP_TYPE_RSP) {
+	assert(pdu[0] == ATT_OP_READ_BY_TYPE_RSP && pdu[0] == ATT_OP_READ_BY_GROUP_TYPE_RSP);
+
+	if (pdu[0] != ATT_OP_READ_BY_TYPE_RSP && pdu[0] != ATT_OP_READ_BY_GROUP_TYPE_RSP) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -809,11 +809,16 @@ att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu)
 	return (it->left);
 }
 
-size_t
+bool
 att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e)
 {
+	if (it == NULL || e == NULL) {
+		errno = EINVAL;
+		return (-1);
+	}
+
 	if (it->left == 0)
-		return (it->left);
+		return (false);
 
 	e->start = le16dec(it->p);
 	e->end = (it->hsize == 4) ? le16dec(it->p + 2) : e->start;
@@ -822,7 +827,7 @@ att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e)
 
 	it->p += it->esize;
 	it->left -= 1;
-	return (it->left);
+	return (true);
 }
 
 int
