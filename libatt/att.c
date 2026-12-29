@@ -38,8 +38,11 @@ struct att_session {
 	bool busy;
 };
 
-static ssize_t att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void *buf, size_t len);
-static ssize_t att_read_attr_list(struct att_session *ss, uint8_t opc, uint16_t hstart, uint16_t hend, const uuid_t *type, uint8_t *buf, size_t len);
+static ssize_t att_transaction(struct att_session *ss,
+		const uint8_t *pdu, size_t pdulen, void *buf, size_t len);
+static ssize_t att_read_attr_list(struct att_session *ss, uint8_t opc,
+		uint16_t hstart, uint16_t hend, const uuid_t *type,
+		uint8_t *buf, size_t len);
 static int att_send(struct att_session *ss, const uint8_t *pdu, size_t len);
 static ssize_t att_recv(struct att_session *ss, const struct timespec *tend);
 static void att_uuid_to_wire(uint8_t *buf, const uuid_t *uuid, size_t size);
@@ -62,7 +65,8 @@ att_uuid_is16(const uuid_t *u)
 {
 	if (u->time_low > 0xffff || u->time_mid != 0 ||
 			u->time_hi_and_version != 0x1000 ||
-			memcmp(&u->clock_seq_hi_and_reserved, &BT_BASE_UUID.clock_seq_hi_and_reserved, 8)) {
+			memcmp(&u->clock_seq_hi_and_reserved,
+				&BT_BASE_UUID.clock_seq_hi_and_reserved, 8)) {
 		return (false);
 	} else {
 		return (true);
@@ -75,7 +79,7 @@ att_notify(uint8_t *rsp)
 	printf("Received notification, handle: %x,%x\n", rsp[0], rsp[1]);
 	return (0);
 }
- 
+
 struct att_session *
 att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 {
@@ -88,7 +92,8 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 		return (NULL);
 	}
 
-	if (bdaddr_type != BDADDR_BREDR && bdaddr_type != BDADDR_LE_PUBLIC && bdaddr_type != BDADDR_LE_RANDOM) {
+	if (bdaddr_type != BDADDR_BREDR && bdaddr_type != BDADDR_LE_PUBLIC &&
+			bdaddr_type != BDADDR_LE_RANDOM) {
 		errno = EINVAL;
 		return (NULL);
 	}
@@ -133,7 +138,8 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 		ss->mtu = ATT_MTU_MIN_LE;
 	} else {
 		socklen_t len = sizeof(ss->mtu);
-		if (getsockopt(ss->so, SOL_L2CAP, SO_L2CAP_IMTU, &ss->mtu, &len) == -1) {
+		if (getsockopt(ss->so, SOL_L2CAP, SO_L2CAP_IMTU,
+					&ss->mtu, &len) == -1) {
 			error = errno;
 			goto fail;
 		}
@@ -151,7 +157,7 @@ att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t const bdaddr_type)
 		goto fail;
 	}
 
-	return ss;
+	return (ss);
 
 fail:
 	att_close(ss);
@@ -159,7 +165,7 @@ fail:
 	return (NULL);
 }
 
-void 
+void
 att_close(struct att_session *ss)
 {
 	if (ss != NULL) {
@@ -210,15 +216,17 @@ att_exchange_mtu(struct att_session *ss, uint16_t mtu)
 }
 
 ssize_t
-att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att_info *info, size_t ninfo)
+att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend,
+		struct att_info *info, size_t ninfo)
 {
 	uint8_t pdu[5], rsp[ATT_PDU_MAX];
 	ssize_t r;
 	size_t esize, ne;
 
-	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || info == NULL || ninfo == 0) {
-			errno = EINVAL;
-			return (-1);
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend)
+		|| info == NULL || ninfo == 0) {
+		errno = EINVAL;
+		return (-1);
 	}
 
 	pdu[0] = ATT_OP_FIND_INFO_REQ;
@@ -245,8 +253,8 @@ att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att
 	if (ne > ninfo)
 		ne = ninfo;
 	for (size_t i = 0; i < ne; i++) {
-		const uint8_t *p = &rsp[1 + i*esize];
-		info[i].handle = le16dec(p);	
+		const uint8_t *p = &rsp[1 + i * esize];
+		info[i].handle = le16dec(p);
 		att_uuid_from_wire(&info[i].uuid, p + 2, esize - 2);
 	}
 
@@ -256,14 +264,18 @@ att_find_info(struct att_session *ss, uint16_t hstart, uint16_t hend, struct att
 
 
 ssize_t
-att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, const void *val, size_t nval, struct att_range *hinfo, size_t nhinfo)
+att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend,
+		const uuid_t *type, const void *val, size_t nval,
+		struct att_range *hinfo, size_t nhinfo)
 {
 	uint8_t pdu[ATT_PDU_MAX], rsp[ATT_PDU_MAX];
 	uint16_t pdu_len;
 	ssize_t r;
 	size_t ne;
 
-	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL || (val == NULL && nval != 0) || hinfo == NULL || nhinfo == 0) {
+	if (ss == NULL || hstart == 0x0000 || (hstart > hend) || type == NULL ||
+			(val == NULL && nval != 0) ||
+			hinfo == NULL || nhinfo == 0) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -299,17 +311,21 @@ att_find_by_type_value(struct att_session *ss, uint16_t hstart, uint16_t hend, c
 	if (ne > nhinfo)
 		ne = nhinfo;
 	for (size_t i = 0; i < ne; i++) {
-		hinfo[i].start = le16dec(rsp + 4*i);
-		hinfo[i].end = le16dec(rsp + 4*i + 2);
+		hinfo[i].start = le16dec(rsp + 4 * i);
+		hinfo[i].end = le16dec(rsp + 4 * i + 2);
 	}
 
 	return (ne);
 }
 
 ssize_t
-att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, uint8_t *buf, size_t nbuf)
+att_read_by_type(struct att_session *ss, uint16_t hstart, uint16_t hend,
+		const uuid_t *type, uint8_t *buf, size_t nbuf)
 {
-	return (att_read_attr_list(ss, ATT_OP_READ_BY_TYPE_REQ, hstart, hend, type, buf, nbuf));
+	ssize_t r;
+	r = att_read_attr_list(ss, ATT_OP_READ_BY_TYPE_REQ, hstart, hend, type,
+			buf, nbuf);
+	return (r);
 }
 
 ssize_t
@@ -325,15 +341,17 @@ att_read(struct att_session *ss, uint16_t handle, void *buf, size_t nbuf)
         pdu[0] = ATT_OP_READ_REQ;
 	le16enc(pdu + 1, handle);
 
-	return(att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
+	return (att_transaction(ss, pdu, sizeof(pdu), buf, nbuf));
 }
 
 ssize_t
-att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *buf, size_t nbuf)
+att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset,
+		void *buf, size_t nbuf)
 {
 	uint8_t pdu[5];
 
-	if (ss == NULL || handle == 0x0000 || offset > ATT_VAL_LEN_MAX || buf == NULL || nbuf == 0) {
+	if (ss == NULL || handle == 0x0000 || offset > ATT_VAL_LEN_MAX ||
+			buf == NULL || nbuf == 0) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -346,12 +364,14 @@ att_read_blob(struct att_session *ss, uint16_t handle, uint16_t offset, void *bu
 }
 
 ssize_t
-att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, void *buf, size_t nbuf)
+att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle,
+		void *buf, size_t nbuf)
 {
 	uint8_t pdu[ATT_PDU_MAX];
 	uint16_t max_handles;
 
-	if (ss == NULL || handle == NULL || buf == NULL || nbuf == 0 || nhandle < 2) {
+	if (ss == NULL || handle == NULL || buf == NULL || nbuf == 0 ||
+			nhandle < 2) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -371,25 +391,31 @@ att_read_multi(struct att_session *ss, const uint16_t *handle, size_t nhandle, v
 
 	pdu[0] = ATT_OP_READ_MULTI_REQ;
 	for (size_t i = 0; i < nhandle; i++) {
-		le16enc(pdu + 1 + i*2, handle[i]);
+		le16enc(pdu + 1 + i * 2, handle[i]);
 	}
 
-	return (att_transaction(ss, pdu, 1 + 2*nhandle, buf, nbuf));
+	return (att_transaction(ss, pdu, 1 + 2 * nhandle, buf, nbuf));
 }
 
 ssize_t
-att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend, const uuid_t *type, uint8_t *buf, size_t nbuf)
+att_read_by_group_type(struct att_session *ss, uint16_t hstart, uint16_t hend,
+		const uuid_t *type, uint8_t *buf, size_t nbuf)
 {
-	return (att_read_attr_list(ss, ATT_OP_READ_BY_GROUP_TYPE_REQ, hstart, hend, type, buf, nbuf));
+	ssize_t r;
+	r = att_read_attr_list(ss, ATT_OP_READ_BY_GROUP_TYPE_REQ, hstart, hend,
+			type, buf, nbuf);
+	return (r);
 }
 
 ssize_t
-att_read_multi_var(struct att_session *ss, const uint16_t *handles, size_t nhandles, void *buf, size_t nbuf)
+att_read_multi_var(struct att_session *ss, const uint16_t *handles,
+		size_t nhandles, void *buf, size_t nbuf)
 {
 	uint8_t pdu[ATT_PDU_MAX];
 	ssize_t r;
 
-	if (ss == NULL || handles == NULL || nhandles < 2 || buf == NULL || nbuf == 0) {
+	if (ss == NULL || handles == NULL || nhandles < 2 ||
+			buf == NULL || nbuf == 0) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -408,9 +434,9 @@ att_read_multi_var(struct att_session *ss, const uint16_t *handles, size_t nhand
 
 	pdu[0] = ATT_OP_READ_MULTI_VAR_REQ;
 	for (size_t i = 0; i < nhandles; i++)
-		 le16enc(pdu + 1 + i*2, handles[i]);
+		 le16enc(pdu + 1 + i * 2, handles[i]);
 
-	r = att_transaction(ss, pdu, 1 + nhandles*2, buf, nbuf);
+	r = att_transaction(ss, pdu, 1 + nhandles * 2, buf, nbuf);
 	if (r < 0)
 		return (-1);
 
@@ -419,6 +445,8 @@ att_read_multi_var(struct att_session *ss, const uint16_t *handles, size_t nhand
 		errno = EBADMSG;
 		return (-1);
 	}
+
+
 
 	return (r);
 }
@@ -430,7 +458,8 @@ att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval)
 	uint8_t pdu[ATT_PDU_MAX];
 	ssize_t r;
 
-	if (ss == NULL || handle == 0x0000 || (val == NULL && nval != 0)) {
+	if (ss == NULL || handle == 0x0000 || (val == NULL && nval != 0) ||
+			nval > ATT_VAL_LEN_MAX) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -450,11 +479,13 @@ att_write(struct att_session *ss, uint16_t handle, const void *val, size_t nval)
 }
 
 int
-att_write_cmd(struct att_session *ss, uint16_t handle, const void *val, size_t nval)
+att_write_cmd(struct att_session *ss, uint16_t handle,
+		const void *val, size_t nval)
 {
 	uint8_t pdu[ATT_PDU_MAX];
 
-	if (ss == NULL || handle == 0x0000 || (val == NULL && nval != 0)) {
+	if (ss == NULL || handle == 0x0000 || (val == NULL && nval != 0) ||
+			nval > ATT_VAL_LEN_MAX) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -473,7 +504,8 @@ att_write_cmd(struct att_session *ss, uint16_t handle, const void *val, size_t n
 }
 
 int
-att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset, const void *val, size_t nval)
+att_prepare_write(struct att_session *ss, uint16_t handle, uint16_t offset,
+		const void *val, size_t nval)
 {
 	uint8_t pdu[ATT_PDU_MAX], rsp[ATT_PDU_MAX - 1];
 	ssize_t r;
@@ -529,12 +561,13 @@ att_execute_write(struct att_session *ss, bool commit)
 }
 
 static ssize_t
-att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void *buf, size_t nbuf)
+att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen,
+		void *buf, size_t nbuf)
 {
 	struct timespec tend;
 	ssize_t n;
 	uint8_t opc;
-	
+
 	assert(ss != NULL);
 
 	if (ss->busy) {
@@ -550,7 +583,8 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 
 	opc = pdu[0];
 	/* Only plain requests: even opcode, no command/signature flags */
-	if (((opc & 1) != 0) || ((opc & ~ATT_OPC_METHOD_MSK) != 0) || (opc == ATT_OP_HANDLE_CFM)) {
+	if (((opc & 1) != 0) || ((opc & ~ATT_OPC_METHOD_MSK) != 0) ||
+			(opc == ATT_OP_HANDLE_CFM)) {
 		errno = EINVAL;
 		goto fail;
 	}
@@ -585,7 +619,8 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 		}
 
 		/* Error response*/
-		if (ss->rsp[0] == ATT_OP_ERROR_RSP && n == 5 && ss->rsp[1] == pdu[0]) {
+		if (ss->rsp[0] == ATT_OP_ERROR_RSP && n == 5 &&
+				ss->rsp[1] == pdu[0]) {
 			errno = EPROTO;
 			ss->errcode = ss->rsp[4];
 			ss->errhandle = le16dec(ss->rsp + 2);
@@ -594,7 +629,7 @@ att_transaction(struct att_session *ss, const uint8_t *pdu, size_t pdulen, void 
 
 		/* Notification */
 		if (ss->rsp[0] == ATT_OP_HANDLE_NTF)
-		       att_notify(ss->rsp + 1);	
+		       att_notify(ss->rsp + 1);
 	}
 fail:
 	ss->busy = false;
@@ -603,16 +638,20 @@ fail:
 
 /* Helper used by att_read_by_type() and att_read_by_group_type(). It returns the raw pdu with opcode, which makes it easy to use the iterator  */
 ssize_t
-att_read_attr_list(struct att_session *ss, uint8_t opc, uint16_t hstart, uint16_t hend, const uuid_t *type, uint8_t *buf, size_t nbuf)
+att_read_attr_list(struct att_session *ss, uint8_t opc,
+		uint16_t hstart, uint16_t hend, const uuid_t *type,
+		uint8_t *buf, size_t nbuf)
 {
-	assert(opc == ATT_OP_READ_BY_TYPE_REQ || opc == ATT_OP_READ_BY_GROUP_TYPE_REQ);
+	assert(opc == ATT_OP_READ_BY_TYPE_REQ ||
+			opc == ATT_OP_READ_BY_GROUP_TYPE_REQ);
 
 	uint8_t pdu[ATT_READ_TYPE_REQ_MAX];
        	size_t pdu_len, hsize;
        	ssize_t r;
 
 	hsize = (opc == ATT_OP_READ_BY_GROUP_TYPE_REQ) ? 4 : 2;
-	if (ss == NULL || hstart == 0x0000 || hstart > hend || type == NULL || buf == NULL || nbuf < 2 + hsize) {
+	if (ss == NULL || hstart == 0x0000 || hstart > hend || type == NULL ||
+			buf == NULL || nbuf < 2 + hsize) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -620,7 +659,7 @@ att_read_attr_list(struct att_session *ss, uint8_t opc, uint16_t hstart, uint16_
 	pdu[0] = opc;
 	le16enc(pdu + 1, hstart);
 	le16enc(pdu + 3, hend);
-	
+
 	if (att_uuid_is16(type)) {
 		le16enc(pdu + 5, type->time_low);
 		pdu_len = 1 + 2 + 2 + 2;
@@ -638,12 +677,12 @@ att_read_attr_list(struct att_session *ss, uint8_t opc, uint16_t hstart, uint16_
 	       	errno = EBADMSG;
 	       	return (-1);
        	}
-	
+
 	return (r + 1); /* return full pdu with response opcode */
 }
 
 /*
- * Receive one PDU. Pass tend NULL to poll once 
+ * Receive one PDU. Pass tend NULL to poll once
  */
 static ssize_t
 att_recv(struct att_session *ss, const struct timespec *tend)
@@ -660,12 +699,13 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 		if (clock_gettime(CLOCK_MONOTONIC, &tnow) == -1)
 			return (-1);
 
-		if (tend == NULL)
+		if (tend == NULL) {
 			timespecclear(&tleft); /* still poll once, zero wait */
-		else if (timespeccmp(&tnow, tend, <))
+		} else if (timespeccmp(&tnow, tend, <)) {
 			timespecsub(tend, &tnow, &tleft); /* tleft = tend - tnow */
-		else
+		} else {
 			timespecclear(&tleft); /* still poll once, zero wait */
+		}
 
 		r = ppoll(&pfd, 1, &tleft, NULL);
 		if (r < 0) {
@@ -677,7 +717,7 @@ att_recv(struct att_session *ss, const struct timespec *tend)
 			errno = ETIMEDOUT;
 			return (-1);
 		}
-		
+
 		n = recv(ss->so, ss->rsp, ATT_PDU_MAX + 1, MSG_DONTWAIT);
 		if (n < 0) {
 		       	if (errno == EINTR || errno == EAGAIN)
@@ -716,7 +756,7 @@ att_send(struct att_session *ss, const uint8_t *pdu, const size_t len)
 		return (-1);
 	}
 
-	while((n = write(ss->so, pdu, len)) < 0) {
+	while ((n = write(ss->so, pdu, len)) < 0) {
 		if (errno != EINTR) {
 			ss->fatal = errno;
 			return (-1);
@@ -787,9 +827,8 @@ att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu)
 		return (-1);
 	}
 
-	assert(pdu[0] == ATT_OP_READ_BY_TYPE_RSP || pdu[0] == ATT_OP_READ_BY_GROUP_TYPE_RSP);
-
-	if (pdu[0] != ATT_OP_READ_BY_TYPE_RSP && pdu[0] != ATT_OP_READ_BY_GROUP_TYPE_RSP) {
+	if (pdu[0] != ATT_OP_READ_BY_TYPE_RSP &&
+			pdu[0] != ATT_OP_READ_BY_GROUP_TYPE_RSP) {
 		errno = EINVAL;
 		return (-1);
 	}
@@ -810,7 +849,7 @@ att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu)
 }
 
 int
-att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e)
+att_dlist_iter_next(struct att_dlist_iter *it, struct att_dlist_entry *e)
 {
 	if (it == NULL || e == NULL) {
 		errno = EINVAL;
@@ -818,7 +857,7 @@ att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e)
 	}
 
 	if (it->left == 0)
-		return (0);
+		return (1);
 
 	e->start = le16dec(it->p);
 	e->end = (it->hsize == 4) ? le16dec(it->p + 2) : e->start;
@@ -827,7 +866,58 @@ att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e)
 
 	it->p += it->esize;
 	it->left -= 1;
-	return (1);
+	return (0);
+}
+
+int
+att_multiv_iter_init(struct att_multiv_iter *it, const uint8_t *pdu, size_t npdu)
+{
+	if (it == NULL || pdu == NULL || npdu < 4) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	it->p = pdu;
+	it->left = npdu;
+	return (0);
+}
+
+int
+att_multiv_iter_next(struct att_multiv_iter *it, struct att_multiv_entry *e)
+{
+	uint16_t vlen;
+
+	if (it == NULL || e == NULL) {
+		errno = EINVAL;
+		return (-1);
+	}
+
+	if (it->left == 0)
+		return (1);
+
+	/* length field should never be split */
+	if (it->left < 2) {
+		errno = EBADMSG;
+		return (-1);
+	}
+
+	vlen = le16dec(it->p);
+	if (vlen > ATT_VAL_LEN_MAX) {
+		it->left = 0;
+		errno = EBADMSG;
+		return (-1);
+	}
+	it->p += 2;
+	it->left -= 2;
+
+	e->value = it->p;
+	e->len = MIN(vlen, it->left);
+	e->truncated = (e->len < vlen);
+
+	it->p += e->len;
+	it->left -= e->len;
+
+	return (0);
 }
 
 int
@@ -885,8 +975,12 @@ att_strerror(uint8_t code)
 		return ("Database out of sync");
 	case ATT_ERR_VALUE_NOT_ALLOWED:
 		return ("Value not allowed");
-	default:
-		return ("Unknown ATT error");
 	}
+
+	if (code >= 0x80 && code <= 0x9f)
+		return ("Application error");
+	if (code >= 0xE0 && code <= 0xff)
+		return ("Profile/service error");
+	return ("Unknown ATT error");
 }
 

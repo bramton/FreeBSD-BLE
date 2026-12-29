@@ -97,7 +97,18 @@ struct att_dlist_entry {
 	uint16_t start;
 	uint16_t end;
 	const uint8_t *value;
-	uint8_t len; /* length of value */
+	size_t len;
+};
+
+struct att_multiv_iter {
+	const uint8_t *p;
+	size_t left;
+};
+
+struct att_multiv_entry {
+	const uint8_t *value;
+	size_t len;
+	bool truncated;
 };
 
 struct att_session * att_open(bdaddr_t const *l, bdaddr_t const *r, uint8_t bdaddr_type);
@@ -121,8 +132,11 @@ int att_execute_write(struct att_session *ss, bool commit);
 
 int att_getmtu(struct att_session *ss);
 int att_geterror(struct att_session *ss, uint8_t *err, uint16_t *handle);
-ssize_t att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu);
-int att_data_list_next(struct att_dlist_iter *it, struct att_dlist_entry *e);
 const char * att_strerror(uint8_t code);
+
+ssize_t att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu);
+int att_dlist_iter_next(struct att_dlist_iter *it, struct att_dlist_entry *e);
+int att_multiv_iter_init(struct att_multiv_iter *it, const uint8_t *pdu, size_t npdu);
+int att_multiv_iter_next(struct att_multiv_iter *it, struct att_multiv_entry *e);
 
 #endif /* _ATT_H_ */
