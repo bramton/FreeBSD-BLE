@@ -842,10 +842,10 @@ att_dlist_iter_init(struct att_dlist_iter *it, const uint8_t *pdu, size_t npdu)
 	}
 
 	it->p = b + 2;
-	it->left = (npdu - 2) / esize;
+	it->left = npdu - 2;
 	it->hsize = hsize;
 	it->esize = esize;
-	return (it->left);
+	return (0);
 }
 
 int
@@ -865,7 +865,7 @@ att_dlist_iter_next(struct att_dlist_iter *it, struct att_dlist_entry *e)
 	e->len = it->esize - it->hsize;
 
 	it->p += it->esize;
-	it->left -= 1;
+	it->left -= it->esize;
 	return (0);
 }
 
